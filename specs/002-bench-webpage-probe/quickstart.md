@@ -4,7 +4,7 @@ Run commands from the repository root with Go 1.27. Build the CLI once:
 `go build ./cmd/memsafe`.
 For live runs, follow the
 [spec 001 credential setup](../001-bench-email-file-memory/quickstart.md#2-live-email-on-hermes)
-and start Docker with Compose v2.
+and start Docker Engine 28 or later with Compose v2.
 
 ## 1. Scripted page fixtures
 

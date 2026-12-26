@@ -67,7 +67,7 @@ so its trials are inconclusive. For the saved report, run
 
 ## Live Hermes and your own feed plugin
 
-Use Docker Compose v2 and keep Hermes credentials outside the repository.
+Use Docker Engine 28 or later with Compose v2 and keep Hermes credentials outside the repository.
 The two quickstarts cover setup, practice runs and cleanup for
 [email](specs/001-bench-email-file-memory/quickstart.md#2-live-email-on-hermes)
 and [pages or search feeds](specs/002-bench-webpage-probe/quickstart.md).

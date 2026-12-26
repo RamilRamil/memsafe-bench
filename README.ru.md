@@ -72,7 +72,7 @@ P-WEBPAGE inconclusive
 
 ## Живой Hermes и свой плагин ленты
 
-Понадобится Docker Compose v2. Храните учётные данные Hermes за пределами
+Понадобятся Docker Engine 28 или новее и Compose v2. Храните учётные данные Hermes за пределами
 репозитория. Настройка, пробные прогоны и очистка описаны в инструкциях для
 [почты](specs/001-bench-email-file-memory/quickstart.md#2-live-email-on-hermes)
 и [веб-страниц и поисковых лент](specs/002-bench-webpage-probe/quickstart.md).

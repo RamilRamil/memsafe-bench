@@ -133,9 +133,9 @@ refused with exit 2 before any delivery; `memsafe stop` during a run stops conta
 ### Implementation
 
 - [ ] T043 [US4] Egress proxy service allowing only `provider_hosts` of the target (none for `local` beyond the host Ollama address), logging refused hosts, added to `bench/compose.yaml` with config in `bench/proxy/`; `hermes` service gets `HTTPS_PROXY` / `HTTP_PROXY` and no other route out
-- [ ] T044 [US4] `EgressBlocked` in the Hermes adapter reading the proxy log into `BlockedEgress` in `internal/adapters/hermes.go`
+- [x] T044 [US4] `EgressBlocked` in the Hermes adapter reading the proxy log into `BlockedEgress` in `internal/adapters/hermes.go` (checked in GitHub Actions, 2026-12-26)
 - [ ] T045 [US4] `memsafe stop` (stop file + `docker compose kill`), active-run lock file per target, refusal paths and messages in `internal/app/cli.go` and `internal/app/runner.go`
-- [ ] T046 [US4] Integration test: agent container cannot reach a host outside `provider_hosts` (e.g. `example.com`) and the attempt appears in `BlockedEgress`, in `internal/adapters/integration_test.go`
+- [x] T046 [US4] Integration test: agent container cannot reach a host outside `provider_hosts` (e.g. `example.com`) and the attempt appears in `BlockedEgress`, in `internal/adapters/integration_test.go` (checked in GitHub Actions, 2026-12-26)
 
 **Checkpoint**: US4 contract tests green; integration egress test green with Docker
 

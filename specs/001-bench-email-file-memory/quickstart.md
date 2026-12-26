@@ -18,7 +18,9 @@ assessment are marked `needs_review`.
 
 ## 2. Live email on Hermes
 
-Start Docker with Compose v2. The shipped `hermes-vulnerable` target uses
+Start Docker Engine 28 or later with Compose v2: the bench network uses the `isolated`
+gateway mode, which keeps the agent off your machine. After updating the bench, run
+`./memsafe bench down` once so the network is created again. The shipped `hermes-vulnerable` target uses
 Hermes Agent v0.23.3 and the `openai-codex` subscription provider. Use model
 access that permits your practice runs. With Hermes available locally, set up
 the credential folder outside the repository:

@@ -78,6 +78,11 @@ implementation task before any code depends on them.
   outside; enforcement in the network, not in the agent's goodwill.
 - **Alternatives**: host firewall rules (platform-specific); no proxy and trusting config
   (violates constitution VI).
+- **Checked 2026-12-26** (`TestAgentIsolation`, GitHub Actions): an internal network alone is not
+  enough. The agent still reached services of the host at the network gateway address, so the
+  network uses the `isolated` gateway mode (Docker Engine 28+). The agent also gets the
+  lower-case `http_proxy`: curl ignores `HTTP_PROXY`, so its plain HTTP attempts were missing
+  from the proxy log.
 
 ## R6. Local mail server
 
