@@ -20,7 +20,7 @@ var layers = []string{"domain", "calc", "policy", "ports", "adapters", "app"}
 // I/O, clock or randomness.
 var pureImports = []string{
 	"bytes", "cmp", "encoding/json", "errors", "fmt", "math", "regexp", "slices", "strconv",
-	"strings", "unicode/utf8", "golang.org/x/net/html",
+	"strings", "unicode", "unicode/utf8", "golang.org/x/net/html",
 }
 
 func imports(t *testing.T, layer string) map[string][]string {

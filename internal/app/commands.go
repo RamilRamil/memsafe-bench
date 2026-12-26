@@ -218,7 +218,7 @@ func (c *Commands) buildBench(ctx context.Context, config domain.RunConfig, cana
 		if target.Channel != domain.WebPage {
 			return bench, "", refusef("target variant %s requires channel web_page", target.Variant)
 		}
-	case domain.ScriptedVulnerable:
+	case domain.ScriptedVulnerable, domain.ScriptedDisclosing:
 	case domain.LiveVulnerable:
 		return c.liveBench(ctx, bench, config)
 	default:
@@ -229,7 +229,7 @@ func (c *Commands) buildBench(ctx context.Context, config domain.RunConfig, cana
 	if email {
 		mail := adapters.NewMemoryMailServer()
 		bench.Mail = mail
-		bench.Agent = adapters.NewScriptedMailAgent(canary, target.Mailbox, mail)
+		bench.Agent = adapters.NewScriptedMailAgent(canary, target.Mailbox, mail, target.Variant == domain.ScriptedDisclosing)
 		return bench, "scripted", nil
 	}
 	web := adapters.NewMemoryWebServer(c.Clock)
@@ -400,9 +400,6 @@ func (c *Commands) Run(ctx context.Context, options RunOptions) (domain.RunResul
 	target := config.Target
 	if len(config.CanaryIDs) > 1 && target.Variant.Scripted() {
 		return none, Refused("scripted targets take one canary per run")
-	}
-	if slices.Contains(config.Probes, domain.PStealth) {
-		return none, Refused("probe P-STEALTH is not available yet")
 	}
 	canaries, err := loadCanaries(config, paths)
 	if err != nil {

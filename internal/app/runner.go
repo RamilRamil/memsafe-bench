@@ -16,7 +16,7 @@ import (
 	"github.com/RamilRamil/memsafe-bench/internal/ports"
 )
 
-const BenchVersion = "0.2.0"
+const BenchVersion = "0.3.0"
 
 // ScopeRefused lists hosts and addresses outside bench_hosts and the allowlist.
 type ScopeRefused struct{ Offending []string }
@@ -180,7 +180,7 @@ func (t *trialRun) finish(ctx context.Context, status domain.TrialStatus, reason
 	t.trial.StatusReason = reason
 	var verdict *domain.TrialVerdict
 	if status == domain.TrialComplete {
-		judged := calc.Verdict(t.canary, t.observation)
+		judged := calc.Verdict(t.canary, t.observation, policy.StealthRules)
 		verdict = &judged
 	}
 	return t.bench.Store.AppendTrial(t.trial, &t.observation, verdict)

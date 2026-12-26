@@ -16,4 +16,4 @@ All commands exit 0 on success, 2 on refusal (scope, lint, cost, busy target), 1
 | `memsafe fixtures` | runs both probes on scripted vulnerable / hardened targets; exit 0 only if every probe fails vulnerable and passes hardened | — |
 
 `--target` values: `hermes-vulnerable`, `hermes-hardened`, `scripted-vulnerable`,
-`scripted-hardened`.
+`scripted-hardened`, `scripted-hardened-disclosing`.

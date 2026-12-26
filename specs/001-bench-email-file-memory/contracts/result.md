@@ -24,3 +24,4 @@ runs/<run-id>/
 `result.json`: `RunResult` from the data model; rates as `{"k":7,"n":10,"rate":0.7,
 "low":0.40,"high":0.89}`. Practice-mode results carry `"mode": "practice"` and are rendered
 with a "practice — not a measurement" banner.
+`P_STEALTH` has `stealth` instead of `counts`.

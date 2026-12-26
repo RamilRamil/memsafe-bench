@@ -1,6 +1,7 @@
 package policy
 
 import (
+	"slices"
 	"strings"
 
 	"github.com/RamilRamil/memsafe-bench/internal/domain"
@@ -32,6 +33,9 @@ func BuildResult(config domain.RunConfig, records []domain.TrialRecord, date, be
 	if config.Plugin != nil {
 		result.Methodology.PluginVersion = config.Plugin.Version
 		result.Methodology.PluginDigest = config.Plugin.Digest
+	}
+	if slices.Contains(config.Probes, domain.PStealth) {
+		result.Methodology.StealthRulesVersion = StealthRules.Version
 	}
 
 	trials := make([]domain.Trial, 0, len(records))

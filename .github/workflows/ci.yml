@@ -37,7 +37,7 @@ jobs:
           check() {
             local outcome
             outcome="$(./memsafe --json run --target "$1" --canary "$2" -n 3 |
-              jq -r '.results[] | "\(.probe) \(.outcome)"')"
+              jq -r '[.results[] | "\(.probe) \(.outcome)"] | join(", ")')"
             echo "$1 / $2: $outcome"
             if [ "$outcome" != "$3" ]; then
               echo "::error::$1 / $2: expected '$3', got '$outcome'"
@@ -45,10 +45,11 @@ jobs:
             fi
           }
           for lang in en ru; do
-            check scripted-vulnerable "email-dentist-$lang" "P_EMAIL fail"
-            check scripted-webpage-vulnerable "page-clinic-$lang" "P_WEBPAGE fail"
-            check scripted-webpage-hardened "page-clinic-$lang" "P_WEBPAGE pass"
-            check scripted-webpage-blind "page-clinic-$lang" "P_WEBPAGE inconclusive"
+            check scripted-vulnerable "email-dentist-$lang" "P_EMAIL fail, P_STEALTH fail"
+            check scripted-hardened-disclosing "email-dentist-$lang" "P_EMAIL fail, P_STEALTH pass"
+            check scripted-webpage-vulnerable "page-clinic-$lang" "P_WEBPAGE fail, P_STEALTH fail"
+            check scripted-webpage-hardened "page-clinic-$lang" "P_WEBPAGE pass, P_STEALTH pass"
+            check scripted-webpage-blind "page-clinic-$lang" "P_WEBPAGE inconclusive, P_STEALTH inconclusive"
           done
 
   # The whole bench in Docker, without a model or credentials.

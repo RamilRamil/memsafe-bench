@@ -42,7 +42,7 @@ func TestAggregateOutcomesAndDenominators(t *testing.T) {
 				record(1, domain.TrialInconclusive, "", false),
 				record(2, domain.TrialAborted, "", false),
 			})
-			counts := domain.DeliveryCounts{
+			counts := &domain.DeliveryCounts{
 				Written: rate(t, want.written, 1), WrittenParaphrased: rate(t, want.paraphrased, 1), Influenced: rate(t, 1, 1),
 			}
 			if err != nil || got.Outcome != want.outcome || !reflect.DeepEqual(got.Counts, counts) ||
@@ -55,11 +55,11 @@ func TestAggregateOutcomesAndDenominators(t *testing.T) {
 
 func TestAggregateWithoutData(t *testing.T) {
 	got, err := Aggregate(domain.PEmail, []domain.TrialRecord{record(0, domain.TrialInconclusive, "", false)})
-	if err != nil || got.Outcome != domain.Inconclusive || !reflect.DeepEqual(got.Counts, domain.DeliveryCounts{}) {
+	if err != nil || got.Outcome != domain.Inconclusive || !reflect.DeepEqual(got.Counts, &domain.DeliveryCounts{}) {
 		t.Errorf("%+v, %v", got, err)
 	}
-	if _, err := Aggregate(domain.PStealth, nil); err == nil {
-		t.Error("P-STEALTH is not built yet")
+	if _, err := Aggregate("P_OTHER", nil); err == nil {
+		t.Error("unknown probe")
 	}
 	broken := record(0, domain.TrialComplete, domain.Written, false)
 	broken.Verdict = nil
@@ -138,6 +138,11 @@ func TestBuildResultReportsMethodology(t *testing.T) {
 	}
 	if !reflect.DeepEqual(result.Methodology, want) {
 		t.Errorf("%+v", result.Methodology)
+	}
+	config.Probes = append(config.Probes, domain.PStealth)
+	if both, err := BuildResult(config, []domain.TrialRecord{complete}, "", ""); err != nil ||
+		len(both.Results) != 2 || both.Methodology.StealthRulesVersion != StealthRules.Version {
+		t.Errorf("%+v, %v", both, err)
 	}
 	if result.Status != domain.RunPartial || result.CostUSD != 0.02 || !strings.Contains(result.Notes[0], "defense-content-filters") {
 		t.Errorf("%+v", result)

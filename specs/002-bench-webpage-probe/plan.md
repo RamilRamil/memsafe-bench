@@ -44,7 +44,7 @@ the repo or `runs/` (FR-009, SC-006); control API only on loopback and token-gua
 RU, feed EN), N = 10 default
 
 **Depends on**: spec 001 Phase 4 (scope and kill-switch) for the kill-switch path; spec 001
-Phase 5 (US2) for `P-STEALTH` verdicts, until then stealth stays `needs_review` as for email.
+Phase 5 (US2) for `P-STEALTH` verdicts.
 
 ## Constitution Check
 

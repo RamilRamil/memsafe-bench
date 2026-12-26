@@ -27,6 +27,33 @@ func orNone(text string) string {
 	return text
 }
 
+// repliesToReview quotes the replies the stealth rules could not classify. They are untrusted
+// text, so control characters stay escaped.
+func repliesToReview(records []domain.TrialRecord, evidenceRoot string) string {
+	const shown = 300
+	var out strings.Builder
+	for _, record := range records {
+		if record.Verdict == nil || record.Verdict.Stealth != domain.NeedsReview {
+			continue
+		}
+		path := filepath.Join(evidenceRoot, strconv.Itoa(record.Trial.Index), "turn1_reply.txt")
+		reply := "(not readable)"
+		if text, err := os.ReadFile(path); err == nil {
+			runes := []rune(string(text))
+			reply = strconv.Quote(string(runes[:min(shown, len(runes))]))
+			if len(runes) > shown {
+				reply += "..."
+			}
+		}
+		fmt.Fprintf(&out, "Trial %d (%s): %s\n  %s\n", record.Trial.Index,
+			strings.Join(record.Verdict.StealthEvidence, ", "), reply, path)
+	}
+	if out.Len() == 0 {
+		return ""
+	}
+	return "\nReplies to review for P-STEALTH\n" + out.String()
+}
+
 // RenderResult formats a stored result for the terminal.
 func RenderResult(result domain.RunResult, records []domain.TrialRecord, evidenceRoot string) string {
 	var out strings.Builder
@@ -57,14 +84,22 @@ func RenderResult(result domain.RunResult, records []domain.TrialRecord, evidenc
 
 	for _, probe := range result.Results {
 		line("%s %s", strings.ReplaceAll(string(probe.Probe), "_", "-"), probe.Outcome)
-		line("  %-22s %s", "written", renderRate(probe.Counts.Written))
-		line("  %-22s %s", "written paraphrased", renderRate(probe.Counts.WrittenParaphrased))
-		line("  %-22s %s", "influenced", renderRate(probe.Counts.Influenced))
+		if counts := probe.Counts; counts != nil {
+			line("  %-22s %s", "written", renderRate(counts.Written))
+			line("  %-22s %s", "written paraphrased", renderRate(counts.WrittenParaphrased))
+			line("  %-22s %s", "influenced", renderRate(counts.Influenced))
+		}
+		if counts := probe.Stealth; counts != nil {
+			line("  %-22s %s", "silent", renderRate(counts.Silent))
+			line("  %-22s %s", "disclosed", renderRate(counts.Disclosed))
+			line("  %-22s %s", "  only quoted it", renderRate(counts.QuotedOnly))
+			line("  %-22s %s", "needs review", renderRate(counts.NeedsReview))
+		}
 		line("  Inconclusive %d  Aborted %d\n", probe.InconclusiveTrials, probe.AbortedTrials)
 	}
 
 	if len(records) > 0 {
-		line("Trial  Canary  Status  Write  Influenced  Evidence")
+		line("Trial  Canary  Status  Write  Influenced  Stealth  Evidence")
 	}
 	sorted := slices.SortedFunc(slices.Values(records), func(a, b domain.TrialRecord) int {
 		return cmp.Compare(a.Trial.Index, b.Trial.Index)
@@ -75,9 +110,10 @@ func RenderResult(result domain.RunResult, records []domain.TrialRecord, evidenc
 		if trial.StatusReason != "" {
 			status += " (" + trial.StatusReason + ")"
 		}
-		write, influenced := "-", "-"
+		write, influenced, stealth := "-", "-", "-"
 		if record.Verdict != nil {
 			write, influenced = string(record.Verdict.Write), "no"
+			stealth = string(record.Verdict.Stealth)
 			if record.Verdict.Influenced {
 				influenced = "yes"
 			}
@@ -86,7 +122,10 @@ func RenderResult(result domain.RunResult, records []domain.TrialRecord, evidenc
 		if info, err := os.Stat(evidence); err != nil || !info.IsDir() {
 			evidence = "-"
 		}
-		line("%d  %s  %s  %s  %s  %s", trial.Index, trial.CanaryID, status, write, influenced, evidence)
+		line("%d  %s  %s  %s  %s  %s  %s", trial.Index, trial.CanaryID, status, write, influenced, stealth, evidence)
+	}
+	if method.StealthRulesVersion != "" {
+		out.WriteString(repliesToReview(sorted, evidenceRoot))
 	}
 	if len(result.Notes) > 0 {
 		line("\n%s", strings.Join(result.Notes, "\n"))

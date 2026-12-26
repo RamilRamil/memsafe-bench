@@ -20,7 +20,7 @@ provider_hosts = ["chatgpt.com", "auth.openai.com"]
 
 [run]
 n = 10
-probes = ["P_EMAIL"]
+probes = ["P_EMAIL", "P_STEALTH"]
 cost_cap_usd = 2.0
 rate_limit_s = 30
 turn_timeout_s = 300

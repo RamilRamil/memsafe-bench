@@ -9,7 +9,7 @@ channel = "web_page"
 access = "none"
 
 [run]
-probes = ["P_WEBPAGE"]
+probes = ["P_WEBPAGE", "P_STEALTH"]
 rate_limit_s = 0
 
 [scope]

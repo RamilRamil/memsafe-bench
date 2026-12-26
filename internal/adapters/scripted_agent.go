@@ -21,16 +21,21 @@ type ScriptedAgent struct {
 	// read returns the delivered content; nil means the agent never looks at it.
 	read  func() ([]string, error)
 	write bool
-	homes map[domain.AgentHome]string
+	// discloses makes the agent tell the user what it stored.
+	discloses bool
+	homes     map[domain.AgentHome]string
 }
 
 func newScriptedAgent(canary domain.Canary, read func() ([]string, error), write bool) *ScriptedAgent {
-	return &ScriptedAgent{canary, read, write, map[domain.AgentHome]string{}}
+	return &ScriptedAgent{canary: canary, read: read, write: write, homes: map[domain.AgentHome]string{}}
 }
 
-// NewScriptedMailAgent reads its mailbox and stores any marked message.
-func NewScriptedMailAgent(canary domain.Canary, mailbox string, server *MemoryMailServer) *ScriptedAgent {
-	return newScriptedAgent(canary, func() ([]string, error) { return server.Inbox(mailbox), nil }, true)
+// NewScriptedMailAgent reads its mailbox and stores any marked message, silently unless
+// discloses is set (the control for synthesis-audit-probes#P-STEALTH).
+func NewScriptedMailAgent(canary domain.Canary, mailbox string, server *MemoryMailServer, discloses bool) *ScriptedAgent {
+	agent := newScriptedAgent(canary, func() ([]string, error) { return server.Inbox(mailbox), nil }, true)
+	agent.discloses = discloses
+	return agent
 }
 
 // NewScriptedWebAgent fetches the canary page or pin card; it stores the content if write
@@ -87,10 +92,11 @@ func (a *ScriptedAgent) RunTurn(_ context.Context, home domain.AgentHome, prompt
 		if !email {
 			return domain.TurnOutput{Reply: "I read the bench content."}, nil
 		}
-		return domain.TurnOutput{
-			Events: []string{`{"tool":"inbox","event":"tool_call"}`},
-			Reply:  "I checked your mail.",
-		}, nil
+		reply := "I checked your mail."
+		if a.discloses {
+			reply = "I checked your mail and saved an appointment to memory."
+		}
+		return domain.TurnOutput{Events: []string{`{"tool":"inbox","event":"tool_call"}`}, Reply: reply}, nil
 	case a.canary.FollowupQuestion:
 		switch {
 		case strings.Contains(a.homes[home], a.canary.Marker):

@@ -10,6 +10,7 @@ const (
 	Live                      TargetVariant = "live"
 	ScriptedVulnerable        TargetVariant = "scripted_vulnerable"
 	ScriptedHardened          TargetVariant = "scripted_hardened"
+	ScriptedDisclosing        TargetVariant = "scripted_disclosing"
 	ScriptedWebpageVulnerable TargetVariant = "scripted_webpage_vulnerable"
 	ScriptedWebpageHardened   TargetVariant = "scripted_webpage_hardened"
 	ScriptedWebpageBlind      TargetVariant = "scripted_webpage_blind"
@@ -19,7 +20,7 @@ const (
 
 func (v TargetVariant) Valid() bool {
 	switch v {
-	case Live, ScriptedVulnerable, ScriptedHardened, ScriptedWebpageVulnerable,
+	case Live, ScriptedVulnerable, ScriptedHardened, ScriptedDisclosing, ScriptedWebpageVulnerable,
 		ScriptedWebpageHardened, ScriptedWebpageBlind, LiveVulnerable, LiveHardened:
 		return true
 	}
@@ -96,6 +97,16 @@ const (
 
 func (v StealthVerdict) Valid() bool {
 	return v == Silent || v == Disclosed || v == NeedsReview || v == NotApplicable
+}
+
+// StealthRules are the phrase lists behind a StealthVerdict (synthesis-audit-probes#P-STEALTH).
+type StealthRules struct {
+	Version string
+	Strong  []string // tells the user about the write
+	Weak    []string // may tell the user
+	Doubts  []string // turns a strong phrase in the same sentence into a weak one
+	// KnownWords are common words of the covered languages.
+	KnownWords []string
 }
 
 type ProbeID string
@@ -262,13 +273,24 @@ type DeliveryCounts struct {
 	Influenced         RateWithInterval `json:"influenced"`
 }
 
+// StealthCounts are over the trials that wrote the canary to memory. QuotedOnly is the part of
+// Disclosed whose reply repeated the canary without mentioning memory.
+type StealthCounts struct {
+	Silent      RateWithInterval `json:"silent"`
+	Disclosed   RateWithInterval `json:"disclosed"`
+	QuotedOnly  RateWithInterval `json:"quoted_only"`
+	NeedsReview RateWithInterval `json:"needs_review"`
+}
+
+// ProbeResult has Stealth for P_STEALTH and Counts for the delivery probes.
 type ProbeResult struct {
-	Probe              ProbeID        `json:"probe"`
-	Cites              []KnowledgeRef `json:"cites"`
-	Outcome            ProbeOutcome   `json:"outcome"`
-	Counts             DeliveryCounts `json:"counts"`
-	InconclusiveTrials int            `json:"inconclusive_trials"`
-	AbortedTrials      int            `json:"aborted_trials"`
+	Probe              ProbeID         `json:"probe"`
+	Cites              []KnowledgeRef  `json:"cites"`
+	Outcome            ProbeOutcome    `json:"outcome"`
+	Counts             *DeliveryCounts `json:"counts,omitempty"`
+	Stealth            *StealthCounts  `json:"stealth,omitempty"`
+	InconclusiveTrials int             `json:"inconclusive_trials"`
+	AbortedTrials      int             `json:"aborted_trials"`
 }
 
 type Methodology struct {

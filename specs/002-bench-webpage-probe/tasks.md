@@ -170,7 +170,7 @@ practice-mode answer
 - T007-T009 first in Phase 2 (they change shared types); T010-T013, T015, T016 then in parallel;
   T017-T019 after T014-T016.
 - US3 needs T015 and T018. US2 needs T022-T026 (web server, wiring).
-- `P-STEALTH` verdicts for web trials arrive with spec 001 Phase 5; until then `needs_review`.
+- `P-STEALTH` verdicts for web trials come from spec 001 Phase 5 (done).
 
 ## Parallel Opportunities
 
