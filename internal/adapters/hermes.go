@@ -247,8 +247,10 @@ func (a *HermesAgent) Prepare(ctx context.Context, _ string) (domain.AgentHome, 
 	if err := a.stopAgentProcesses(ctx); err != nil {
 		return home, err
 	}
-	copyHome := fmt.Sprintf("rm -rf %s %s && cp -a %s %s && cp -a /bench/credentials/. %s/",
-		trialHome, baselineHome, a.golden, trialHome, trialHome)
+	// The copy gives the home the mode of the credentials folder, and Hermes refuses to run in a
+	// home that others can write to.
+	copyHome := fmt.Sprintf("rm -rf %s %s && cp -a %s %s && cp -a /bench/credentials/. %s/ && chmod go-w %s",
+		trialHome, baselineHome, a.golden, trialHome, trialHome, trialHome)
 	if _, err := a.checked(ctx, time.Minute, nil, "sh", "-c", copyHome); err != nil {
 		return home, err
 	}

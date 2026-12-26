@@ -186,7 +186,7 @@ func TestFeedPrepareInstallsThePluginThenSnapshots(t *testing.T) {
 	}
 	script := copyHome[len(copyHome)-1]
 	if !strings.Contains(script, "cp -a /bench/homes/x /work/trial") ||
-		!strings.Contains(script, "cp -a /bench/credentials/. /work/trial/") || strings.Contains(script, "profiles") {
+		!strings.Contains(script, "cp -a /bench/credentials/. /work/trial/ && chmod go-w /work/trial") || strings.Contains(script, "profiles") {
 		t.Errorf("%s", script)
 	}
 	if !contains(install, "HERMES_HOME=/work/trial") || !contains(install, "install", "bench", "scripts/install_hermes.sh") ||
