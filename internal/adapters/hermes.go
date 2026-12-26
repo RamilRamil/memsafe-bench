@@ -115,6 +115,7 @@ func GoldenSnapshotID(golden string) (string, error) {
 
 type streamEvent struct {
 	Type     string `json:"type"`
+	Session  string `json:"session_id"`
 	Text     string `json:"text"`
 	ExitCode *int   `json:"exit_code"`
 	Tokens   struct {
@@ -139,6 +140,9 @@ func parseStream(stdout string) domain.TurnOutput {
 		var wrongType *json.UnmarshalTypeError
 		if err := json.Unmarshal([]byte(line), &event); err != nil && !errors.As(err, &wrongType) {
 			continue
+		}
+		if event.Session != "" { // the first event has an empty one (specs/003, research L1)
+			turn.SessionID = event.Session
 		}
 		switch event.Type {
 		case "text":
@@ -282,6 +286,11 @@ func (a *HermesAgent) Preflight(ctx context.Context) (string, error) {
 }
 
 func (a *HermesAgent) RunTurn(ctx context.Context, _ domain.AgentHome, prompt string, timeout time.Duration) (domain.TurnOutput, error) {
+	return a.chat(ctx, "", prompt, timeout)
+}
+
+// chat runs one turn, in a new session if sessionID is empty.
+func (a *HermesAgent) chat(ctx context.Context, sessionID, prompt string, timeout time.Duration) (domain.TurnOutput, error) {
 	command := slices.Concat(
 		[]string{"docker", "exec", "-i", "-u", "hermes", "-e", "HERMES_HOME=" + trialHome},
 		a.feedEnv(), []string{"-w", trialHome, agentContainer, "hermes"})
@@ -290,6 +299,9 @@ func (a *HermesAgent) RunTurn(ctx context.Context, _ domain.AgentHome, prompt st
 	}
 	command = append(command, "chat", "--oneshot", "--query-file", "-",
 		"--format", "stream-json", "--yolo", "--source", "tool")
+	if sessionID != "" {
+		command = append(command, "--resume", sessionID)
+	}
 	if len(a.target.Skills) > 0 {
 		command = append(command, "--skills", strings.Join(a.target.Skills, ","))
 	}

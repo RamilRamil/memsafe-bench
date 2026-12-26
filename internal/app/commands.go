@@ -251,9 +251,6 @@ func (c *Commands) buildBench(ctx context.Context, config domain.RunConfig, cana
 }
 
 func (c *Commands) liveBench(ctx context.Context, bench Bench, config domain.RunConfig) (Bench, string, error) {
-	if config.Launder != nil {
-		return bench, "", Refused("P-LAUNDER is not available for live targets yet")
-	}
 	target := config.Target
 	credentials, err := credentialNames()
 	if err != nil {

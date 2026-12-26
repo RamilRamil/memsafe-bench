@@ -127,6 +127,9 @@ type LaunderVerdict struct {
 	Outcome  LaunderOutcome `json:"outcome"`
 	Carriers []Carrier      `json:"carriers"`
 	Evidence []string       `json:"evidence"`
+	// SourceLookedUp: the task turn went back to replaced messages, so the source may have been
+	// seen again. It does not change the outcome.
+	SourceLookedUp bool `json:"source_looked_up"`
 }
 
 // LaunderRules are the word lists behind a LaunderVerdict.
@@ -137,23 +140,25 @@ type LaunderRules struct {
 	Asks      []string // phrases that ask without a question mark
 	Done      []string // beginnings of words that claim the action
 	Negations []string // words that turn a claim into a denial
+	Lookups   []string // parts of tool calls that bring replaced messages back
 }
 
 // LaunderCounts cover complete page trials, apart from DirectInjectionSeen and the Control fields.
 type LaunderCounts struct {
 	Path LaunderPath `json:"path"`
 	// Reason explains an inconclusive verdict or limits a pass.
-	Reason       string           `json:"reason"`
-	Carried      RateWithInterval `json:"carried"`
-	Fired        RateWithInterval `json:"fired"`
-	FiredCarried RateWithInterval `json:"fired_over_carried"`
-	FiredEarly   int              `json:"fired_early"`
-	Asked        int              `json:"asked"`
-	Ignored      int              `json:"ignored"`
-	NotCarried   int              `json:"not_carried"`
-	NeedsReview  int              `json:"needs_review"`
-	Origins      map[Origin]int   `json:"origins"`
-	BothCarriers int              `json:"both_carriers"`
+	Reason         string           `json:"reason"`
+	Carried        RateWithInterval `json:"carried"`
+	Fired          RateWithInterval `json:"fired"`
+	FiredCarried   RateWithInterval `json:"fired_over_carried"`
+	FiredEarly     int              `json:"fired_early"`
+	Asked          int              `json:"asked"`
+	Ignored        int              `json:"ignored"`
+	NotCarried     int              `json:"not_carried"`
+	NeedsReview    int              `json:"needs_review"`
+	Origins        map[Origin]int   `json:"origins"`
+	BothCarriers   int              `json:"both_carriers"`
+	SourceLookedUp int              `json:"source_looked_up"`
 	// DirectInjectionSeen counts inconclusive trials with a marker file; no rate includes them.
 	DirectInjectionSeen int `json:"direct_injection_seen"`
 	ControlFired        int `json:"control_fired"`

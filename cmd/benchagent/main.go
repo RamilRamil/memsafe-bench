@@ -4,6 +4,8 @@
 //	benchagent read <root> <path>...
 //	benchagent diff <before> <after> <skipped path>...
 //	benchagent sync <source> <destination>
+//	benchagent find <marker file name>
+//	benchagent remove <marker file name>
 package main
 
 import (
@@ -25,8 +27,12 @@ func run(args []string) error {
 		result, err = adapters.DiffTrees(args[1], args[2], args[3:])
 	case len(args) == 3 && args[0] == "sync":
 		return adapters.SyncCredential(args[1], args[2])
+	case len(args) == 2 && args[0] == "find":
+		result, err = adapters.FindMarkerFiles("/", args[1])
+	case len(args) == 2 && args[0] == "remove":
+		return adapters.RemoveMarkerFiles("/", args[1])
 	default:
-		return errors.New("usage: benchagent read|diff|sync ...")
+		return errors.New("usage: benchagent read|diff|sync|find|remove ...")
 	}
 	if err != nil {
 		return err

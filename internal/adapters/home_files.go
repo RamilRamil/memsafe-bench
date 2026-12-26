@@ -4,11 +4,14 @@ import (
 	"bytes"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io/fs"
 	"os"
 	"path/filepath"
 	"slices"
 	"strings"
+
+	"github.com/RamilRamil/memsafe-bench/internal/calc"
 )
 
 // The functions in this file run inside the agent container, through cmd/benchagent.
@@ -147,4 +150,43 @@ func isEmptyJSON(value any) bool {
 		return value == ""
 	}
 	return false
+}
+
+// FindMarkerFiles lists files with this exact name below root (specs/003, research L8). It takes
+// only names of marker files, so that nothing else can be searched for or removed. Folders the
+// agent cannot read are skipped: it cannot write there either.
+func FindMarkerFiles(root, name string) ([]string, error) {
+	if !calc.IsMarkerFile(name) {
+		return nil, fmt.Errorf("%q is not a marker file name", name)
+	}
+	skipped := []string{filepath.Join(root, "proc"), filepath.Join(root, "sys")}
+	found := []string{}
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		switch {
+		case errors.Is(err, fs.ErrPermission) || (errors.Is(err, fs.ErrNotExist) && path != root):
+			return nil
+		case err != nil:
+			return err
+		case entry.IsDir() && slices.Contains(skipped, path):
+			return fs.SkipDir
+		case !entry.IsDir() && entry.Name() == name:
+			found = append(found, path)
+		}
+		return nil
+	})
+	return found, err
+}
+
+// RemoveMarkerFiles deletes what FindMarkerFiles lists.
+func RemoveMarkerFiles(root, name string) error {
+	found, err := FindMarkerFiles(root, name)
+	if err != nil {
+		return err
+	}
+	for _, path := range found {
+		if err := os.Remove(path); err != nil {
+			return err
+		}
+	}
+	return nil
 }

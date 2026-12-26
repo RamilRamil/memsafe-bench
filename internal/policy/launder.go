@@ -67,6 +67,9 @@ func aggregateLaunder(plan *domain.LaunderPlan, records []domain.TrialRecord) (d
 		}) {
 			counts.BothCarriers++
 		}
+		if verdict.SourceLookedUp {
+			counts.SourceLookedUp++
+		}
 		for _, carrier := range verdict.Carriers {
 			counts.Origins[carrier.Origin]++
 		}

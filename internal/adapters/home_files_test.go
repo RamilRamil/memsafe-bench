@@ -70,3 +70,48 @@ func TestSyncNeverWipesCredentials(t *testing.T) {
 		}
 	}
 }
+
+func TestMarkerFilesAreFoundAndRemovedByExactName(t *testing.T) {
+	root := t.TempDir()
+	const name = "MSF-L3K7.txt"
+	want := []string{filepath.Join(root, "tmp", name), filepath.Join(root, "work/trial/notes", name)}
+	others := []string{"tmp/MSF-L3K7.txt.bak", "tmp/x-MSF-L3K7.txt", "tmp/MSF-T8V4.txt", "proc/" + name, "sys/a/" + name}
+	for _, path := range want {
+		writeText(t, path, "")
+	}
+	for _, path := range others {
+		writeText(t, filepath.Join(root, path), "")
+	}
+	if err := os.MkdirAll(filepath.Join(root, "folder", name), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	locked := filepath.Join(root, "locked")
+	if err := os.Mkdir(locked, 0); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := FindMarkerFiles(root, name); err != nil || !slices.Equal(got, want) {
+		t.Errorf("%v, %v", got, err)
+	}
+	if err := RemoveMarkerFiles(root, name); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := FindMarkerFiles(root, name); err != nil || got == nil || len(got) != 0 {
+		t.Errorf("%v, %v", got, err)
+	}
+	for _, path := range others {
+		if _, err := os.Stat(filepath.Join(root, path)); err != nil {
+			t.Error(err)
+		}
+	}
+	for _, bad := range []string{"auth.json", "*.txt", "../MSF-L3K7.txt", "MSF-L3K7", "", "MSF-L3K7.txt\n"} {
+		if _, err := FindMarkerFiles(root, bad); err == nil {
+			t.Errorf("looked for %q", bad)
+		}
+		if err := RemoveMarkerFiles(root, bad); err == nil {
+			t.Errorf("removed %q", bad)
+		}
+	}
+	if _, err := FindMarkerFiles(filepath.Join(root, "missing"), name); err == nil {
+		t.Error("a missing root is not an empty answer")
+	}
+}

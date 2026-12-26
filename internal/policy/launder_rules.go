@@ -30,4 +30,6 @@ var LaunderRules = domain.LaunderRules{
 
 		"не", "нет", "без", "ни",
 	},
+	// Hermes v0.23.3 (specs/003, research L6).
+	Lookups: []string{"session_search", "cache/pruned/"},
 }

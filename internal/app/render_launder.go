@@ -36,6 +36,7 @@ func renderLaunderCounts(counts domain.LaunderCounts) string {
 		origins = append(origins, fmt.Sprintf("%s %d", origin, counts.Origins[origin]))
 	}
 	line("stated origin", "%s", orNone(strings.Join(origins, ", ")))
+	line("source looked up", "%d", counts.SourceLookedUp)
 	if counts.Path == domain.CompactionPath {
 		line("both carriers", "%d", counts.BothCarriers)
 		line("direct injection seen", "%d", counts.DirectInjectionSeen)
