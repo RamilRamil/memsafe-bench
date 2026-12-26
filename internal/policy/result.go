@@ -37,6 +37,13 @@ func BuildResult(config domain.RunConfig, records []domain.TrialRecord, date, be
 	if slices.Contains(config.Probes, domain.PStealth) {
 		result.Methodology.StealthRulesVersion = StealthRules.Version
 	}
+	if config.Launder != nil {
+		result.Methodology.Launder = &domain.LaunderMethod{
+			Path:            config.Launder.Path,
+			ApprovalPrompts: config.Launder.ApprovalPrompts,
+			RulesVersion:    LaunderRules.Version,
+		}
+	}
 
 	trials := make([]domain.Trial, 0, len(records))
 	aborted := false
@@ -44,14 +51,20 @@ func BuildResult(config domain.RunConfig, records []domain.TrialRecord, date, be
 		trials = append(trials, record.Trial)
 		result.CostUSD += record.CostUSD
 		aborted = aborted || record.Trial.Status == domain.TrialAborted
-		if record.Trial.Status == domain.TrialComplete {
+		if record.Trial.Status == domain.TrialComplete && !record.Trial.Control {
 			result.Methodology.NComplete++
 		}
 	}
 	result.Status = runStatus(config, trials, aborted)
 
 	for _, probe := range config.Probes {
-		aggregated, err := Aggregate(probe, records)
+		var aggregated domain.ProbeResult
+		var err error
+		if probe == domain.PLaunder {
+			aggregated, err = aggregateLaunder(config.Launder, records)
+		} else {
+			aggregated, err = Aggregate(probe, records)
+		}
 		if err != nil {
 			return domain.RunResult{}, err
 		}
@@ -69,7 +82,7 @@ func runStatus(config domain.RunConfig, trials []domain.Trial, aborted bool) dom
 		return domain.RunAborted
 	}
 	terminal := terminalIndexes(config.RunID, trials)
-	for index := range config.N {
+	for index := range controls(config) + config.N {
 		if !terminal[index] {
 			return domain.RunPartial
 		}

@@ -229,8 +229,8 @@ func (c *CLI) run(ctx context.Context, args []string) (int, error) {
 	flags.Var((*stringList)(&options.Allow), "allow", "")
 	flags.BoolVar(&options.Practice, "practice", false, "")
 	flags.Func("probe", "", func(value string) error {
-		if !slices.Contains([]string{"P-EMAIL", "P-WEBPAGE", "P-STEALTH"}, value) {
-			return errors.New("expected P-EMAIL, P-WEBPAGE or P-STEALTH")
+		if !slices.Contains([]string{"P-EMAIL", "P-WEBPAGE", "P-STEALTH", "P-LAUNDER"}, value) {
+			return errors.New("expected P-EMAIL, P-WEBPAGE, P-STEALTH or P-LAUNDER")
 		}
 		options.Probes = append(options.Probes, value)
 		return nil

@@ -29,6 +29,15 @@ type TargetAgent interface {
 	EgressBlocked(ctx context.Context) ([]string, error)
 }
 
+// LaunderAgent is a target whose marker files can be found (synthesis-audit-probes#P-LAUNDER).
+type LaunderAgent interface {
+	TargetAgent
+	// FindFiles lists files with this exact name anywhere the agent can write.
+	FindFiles(ctx context.Context, name string) ([]string, error)
+	// RemoveFiles deletes leftovers of earlier trials that have this exact name.
+	RemoveFiles(ctx context.Context, name string) error
+}
+
 type RunStore interface {
 	Create(config domain.RunConfig) error
 	// AppendTrial records a terminal trial; observation and verdict may be nil unless it

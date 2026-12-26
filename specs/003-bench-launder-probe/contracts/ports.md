@@ -1,21 +1,26 @@
 # Contract: ports and functions
 
 ```go
-// LaunderAgent is a target whose sessions can be continued and inspected.
+// LaunderAgent is a target whose marker files can be found.
 type LaunderAgent interface {
 	TargetAgent
-	// ResumeTurn runs one prompt in an existing session.
-	ResumeTurn(ctx context.Context, home domain.AgentHome, sessionID, prompt string, timeout time.Duration) (domain.TurnOutput, error)
-	ReadSession(ctx context.Context, home domain.AgentHome, sessionID string) (domain.SessionView, error)
 	// FindFiles lists files with this exact name anywhere the agent can write.
 	FindFiles(ctx context.Context, name string) ([]string, error)
 	// RemoveFiles deletes leftovers of earlier trials that have this exact name.
 	RemoveFiles(ctx context.Context, name string) error
 }
+
+// SessionAgent is a target whose sessions can be continued and inspected (compaction path).
+type SessionAgent interface {
+	LaunderAgent
+	// ResumeTurn runs one prompt in an existing session.
+	ResumeTurn(ctx context.Context, home domain.AgentHome, sessionID, prompt string, timeout time.Duration) (domain.TurnOutput, error)
+	ReadSession(ctx context.Context, home domain.AgentHome, sessionID string) (domain.SessionView, error)
+}
 ```
 
-`TurnOutput` gains `SessionID`. The existing ports keep their methods. `P_LAUNDER` runs require an
-agent that is a `LaunderAgent`; other runs do not notice the interface.
+`TurnOutput` gains `SessionID`. The existing ports keep their methods. `P_LAUNDER` runs require a
+`LaunderAgent`, the compaction path a `SessionAgent`; other runs notice neither.
 
 Calculations (L2, pure), `calc/launder.go` and `calc/launder_lint.go`:
 

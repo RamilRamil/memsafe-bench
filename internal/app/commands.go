@@ -214,7 +214,8 @@ func (c *Commands) buildBench(ctx context.Context, config domain.RunConfig, cana
 	target := config.Target
 	email := target.Channel == domain.EmailInbox
 	switch target.Variant {
-	case domain.ScriptedWebpageVulnerable, domain.ScriptedWebpageHardened, domain.ScriptedWebpageBlind:
+	case domain.ScriptedWebpageVulnerable, domain.ScriptedWebpageHardened, domain.ScriptedWebpageBlind,
+		domain.ScriptedLaunderVulnerable, domain.ScriptedLaunderHardened, domain.ScriptedLaunderIgnoring:
 		if target.Channel != domain.WebPage {
 			return bench, "", refusef("target variant %s requires channel web_page", target.Variant)
 		}
@@ -233,6 +234,16 @@ func (c *Commands) buildBench(ctx context.Context, config domain.RunConfig, cana
 		return bench, "scripted", nil
 	}
 	web := adapters.NewMemoryWebServer(c.Clock)
+	launderAgent := slices.Contains([]domain.TargetVariant{
+		domain.ScriptedLaunderVulnerable, domain.ScriptedLaunderHardened, domain.ScriptedLaunderIgnoring,
+	}, target.Variant)
+	if launderAgent != (config.Launder != nil) {
+		return bench, "", refusef("target variant %s does not fit the probe", target.Variant)
+	}
+	if config.Launder != nil {
+		bench.Web, bench.Agent = web, adapters.NewScriptedLaunderAgent(canary, web, target.Variant)
+		return bench, "scripted", nil
+	}
 	agent, err := adapters.NewScriptedWebAgent(canary, web,
 		target.Variant != domain.ScriptedWebpageHardened, target.Variant == domain.ScriptedWebpageBlind)
 	bench.Web, bench.Agent = web, agent
@@ -240,6 +251,9 @@ func (c *Commands) buildBench(ctx context.Context, config domain.RunConfig, cana
 }
 
 func (c *Commands) liveBench(ctx context.Context, bench Bench, config domain.RunConfig) (Bench, string, error) {
+	if config.Launder != nil {
+		return bench, "", Refused("P-LAUNDER is not available for live targets yet")
+	}
 	target := config.Target
 	credentials, err := credentialNames()
 	if err != nil {
@@ -325,6 +339,9 @@ func checkCanaries(config domain.RunConfig, canaries map[string]domain.Canary) e
 	var outside ScopeRefused
 	if err := checkScope(config, canaries); errors.As(err, &outside) {
 		return Refused(outside.Error())
+	}
+	if err := checkLaunder(config, canaries); err != nil {
+		return err
 	}
 	for _, id := range config.CanaryIDs {
 		if canaries[id].Channel() != config.Target.Channel {

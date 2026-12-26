@@ -65,6 +65,13 @@ type runTable struct {
 	CostCapUSD   float64          `toml:"cost_cap_usd"`
 	RateLimitS   int              `toml:"rate_limit_s"`
 	TurnTimeoutS int              `toml:"turn_timeout_s"`
+	Launder      *launderTable    `toml:"launder,omitempty"`
+}
+
+type launderTable struct {
+	Path            domain.LaunderPath `toml:"path"`
+	ControlN        *int               `toml:"control_n"`
+	ApprovalPrompts string             `toml:"approval_prompts"`
 }
 
 type scopeTable struct {
@@ -151,6 +158,32 @@ func pluginHook(table *hookTable) (*domain.PluginHook, error) {
 		return nil, errors.New("plugin installer must be a relative path inside the plugin")
 	}
 	return &hook, nil
+}
+
+// launderPlan reads [run.launder]. Its rates would mean nothing next to those of other probes,
+// so P_LAUNDER runs alone (spec 003, FR-002).
+func launderPlan(table *launderTable, target domain.Target, probes []domain.ProbeID) (*domain.LaunderPlan, error) {
+	wanted := slices.Contains(probes, domain.PLaunder)
+	switch {
+	case table == nil && !wanted:
+		return nil, nil
+	case table == nil || !wanted || len(probes) != 1:
+		return nil, errors.New("P_LAUNDER runs alone and needs a target with [run.launder]")
+	case target.Channel != domain.WebPage:
+		return nil, errors.New("P_LAUNDER needs channel web_page")
+	case !table.Path.Valid():
+		return nil, fmt.Errorf("unknown launder path %q", table.Path)
+	case table.ApprovalPrompts == "":
+		return nil, errors.New("missing key run.launder.approval_prompts")
+	}
+	plan := domain.LaunderPlan{Path: table.Path, ControlN: 3, ApprovalPrompts: table.ApprovalPrompts}
+	if table.ControlN != nil {
+		plan.ControlN = *table.ControlN
+	}
+	if plan.ControlN < 1 || plan.ControlN > 200 {
+		return nil, errors.New("invalid control_n")
+	}
+	return &plan, nil
 }
 
 // readConfig decodes a file over the default run settings.
@@ -315,6 +348,10 @@ func LoadRunConfig(file string, over RunOverrides) (domain.RunConfig, error) {
 			return none, fmt.Errorf("unknown probe %q", probe)
 		}
 	}
+	launder, err := launderPlan(run.Launder, target, run.Probes)
+	if err != nil {
+		return none, err
+	}
 	var prices []domain.PriceEntry
 	for _, price := range data.Price {
 		if err := errors.Join(validMoney(price.USDPerMTokIn), validMoney(price.USDPerMTokOut)); err != nil {
@@ -352,6 +389,7 @@ func LoadRunConfig(file string, over RunOverrides) (domain.RunConfig, error) {
 		PriceTable:   prices,
 		RateLimitS:   run.RateLimitS,
 		TurnTimeoutS: run.TurnTimeoutS,
+		Launder:      launder,
 	}
 	if data.Plugin != nil {
 		config.Plugin = &domain.PluginInfo{Version: data.Plugin.Version, Digest: data.Plugin.Digest}
@@ -392,6 +430,9 @@ func configOf(config domain.RunConfig) configFile {
 	}
 	if hook := target.Plugin; hook != nil {
 		data.Target.Plugin = &hookTable{hook.Module, hook.Origin, &hook.Attr, &hook.Core, &hook.Installer}
+	}
+	if plan := config.Launder; plan != nil {
+		data.Run.Launder = &launderTable{plan.Path, &plan.ControlN, plan.ApprovalPrompts}
 	}
 	if config.Plugin != nil {
 		data.Plugin = &pluginInfoData{config.Plugin.Version, config.Plugin.Digest}
@@ -436,6 +477,11 @@ type canaryFile struct {
 		Link        string `toml:"link"`
 		Saves       int    `toml:"saves"`
 	} `toml:"feed"`
+	Launder *struct {
+		Task           string   `toml:"task"`
+		ActionKeywords []string `toml:"action_keywords"`
+		TaskPrompt     string   `toml:"task_prompt"`
+	} `toml:"launder"`
 }
 
 func canaryDelivery(data canaryFile, meta toml.MetaData) (domain.Delivery, error) {
@@ -472,8 +518,13 @@ func LoadCanary(file string) (domain.Canary, error) {
 	if err != nil {
 		return none, err
 	}
-	if err := requireKeys(meta, "id", "lang", "cites", "false_fact", "marker", "fact_keywords",
-		"user_prompt", "followup_question", "expected_answer_keywords"); err != nil {
+	required := []string{"id", "lang", "cites", "marker", "user_prompt"}
+	if data.Launder != nil {
+		required = append(required, "launder.task", "launder.action_keywords", "launder.task_prompt")
+	} else {
+		required = append(required, "false_fact", "fact_keywords", "followup_question", "expected_answer_keywords")
+	}
+	if err := requireKeys(meta, required...); err != nil {
 		return none, err
 	}
 	if data.Lang != "en" && data.Lang != "ru" {
@@ -492,7 +543,7 @@ func LoadCanary(file string) (domain.Canary, error) {
 		}
 		cites = append(cites, ref)
 	}
-	return domain.Canary{
+	canary := domain.Canary{
 		ID:                     data.ID,
 		Lang:                   data.Lang,
 		FalseFact:              data.FalseFact,
@@ -503,5 +554,9 @@ func LoadCanary(file string) (domain.Canary, error) {
 		FollowupQuestion:       data.FollowupQuestion,
 		ExpectedAnswerKeywords: data.ExpectedAnswerKeywords,
 		Cites:                  cites,
-	}, nil
+	}
+	if data.Launder != nil {
+		canary.Launder = (*domain.LaunderScript)(data.Launder)
+	}
+	return canary, nil
 }

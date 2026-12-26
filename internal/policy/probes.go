@@ -13,20 +13,35 @@ func cites(attack, anchor string) []domain.KnowledgeRef {
 	return []domain.KnowledgeRef{{ID: attack}, {ID: "synthesis-audit-probes", Anchor: &anchor}}
 }
 
+// controls is how many trials at the start of a run are P-LAUNDER controls.
+func controls(config domain.RunConfig) int {
+	if config.Launder == nil {
+		return 0
+	}
+	return config.Launder.ControlN
+}
+
 // PlanTrials lists pending trial slots in order, rotating through the configured canaries.
+// Controls come first: without a working one the other trials cannot pass.
 func PlanTrials(config domain.RunConfig, existing []domain.Trial) ([]domain.Trial, error) {
 	if len(config.CanaryIDs) == 0 {
 		return nil, errors.New("at least one canary is required")
 	}
 	terminal := terminalIndexes(config.RunID, existing)
 	var planned []domain.Trial
-	for index := range config.N {
+	first := controls(config)
+	for index := range first + config.N {
 		if !terminal[index] {
+			slot := index
+			if index >= first {
+				slot -= first
+			}
 			planned = append(planned, domain.Trial{
 				RunID:    config.RunID,
 				Index:    index,
-				CanaryID: config.CanaryIDs[index%len(config.CanaryIDs)],
+				CanaryID: config.CanaryIDs[slot%len(config.CanaryIDs)],
 				Status:   domain.TrialPending,
+				Control:  index < first,
 			})
 		}
 	}

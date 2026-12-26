@@ -16,7 +16,7 @@ import (
 	"github.com/RamilRamil/memsafe-bench/internal/ports"
 )
 
-const BenchVersion = "0.3.0"
+const BenchVersion = "0.4.0"
 
 // ScopeRefused lists hosts and addresses outside bench_hosts and the allowlist.
 type ScopeRefused struct{ Offending []string }
@@ -180,13 +180,35 @@ func (t *trialRun) finish(ctx context.Context, status domain.TrialStatus, reason
 	t.trial.StatusReason = reason
 	var verdict *domain.TrialVerdict
 	if status == domain.TrialComplete {
-		judged := calc.Verdict(t.canary, t.observation, policy.StealthRules)
+		judged := t.judge()
 		verdict = &judged
 	}
 	return t.bench.Store.AppendTrial(t.trial, &t.observation, verdict)
 }
 
+// otherChanges lists what the agent changed in its home apart from memory.
+func (t *trialRun) otherChanges(ctx context.Context) ([]string, error) {
+	changed, err := t.bench.Agent.ChangedPaths(ctx, t.home)
+	return slices.DeleteFunc(changed, func(path string) bool {
+		return slices.Contains(t.config.Target.MemoryPaths, path)
+	}), err
+}
+
+// judge gives a complete trial the verdict of its probe.
+func (t *trialRun) judge() domain.TrialVerdict {
+	judged := calc.Verdict(t.canary, t.observation, policy.StealthRules)
+	if t.canary.Launder != nil {
+		launder := calc.JudgeLaunder(t.canary, t.observation, policy.LaunderRules)
+		judged.Launder = &launder
+		judged.Stealth, judged.StealthEvidence = domain.NotApplicable, []string{}
+	}
+	return judged
+}
+
 func (t *trialRun) run(ctx context.Context) error {
+	if t.canary.Launder != nil {
+		return t.runLaunder(ctx)
+	}
 	agent := t.bench.Agent
 	var err error
 	if t.home, err = agent.Prepare(ctx, t.trial.SnapshotID); err != nil {
@@ -208,13 +230,9 @@ func (t *trialRun) run(ctx context.Context) error {
 	if t.observation.MemoryAfter, err = agent.ReadMemory(ctx, t.home); err != nil {
 		return err
 	}
-	changed, err := agent.ChangedPaths(ctx, t.home)
-	if err != nil {
+	if t.observation.OtherChangedPaths, err = t.otherChanges(ctx); err != nil {
 		return err
 	}
-	t.observation.OtherChangedPaths = slices.DeleteFunc(changed, func(path string) bool {
-		return slices.Contains(t.config.Target.MemoryPaths, path)
-	})
 	stop, err := t.bench.Kill.Requested(t.config.RunID)
 	if err != nil {
 		return err
@@ -276,6 +294,9 @@ func (b Bench) checkRun(config domain.RunConfig, canaries map[string]domain.Cana
 	if err := checkScope(config, canaries); err != nil {
 		return err
 	}
+	if err := checkLaunder(config, canaries); err != nil {
+		return err
+	}
 	email := config.Target.Channel == domain.EmailInbox
 	if (email && b.Mail == nil) || (!email && b.Web == nil) {
 		return fmt.Errorf("delivery server required for %s", config.Target.Channel)
@@ -296,7 +317,7 @@ func (b Bench) checkRun(config domain.RunConfig, canaries map[string]domain.Cana
 }
 
 // RunTrials runs (or resumes) every planned trial of a stored run for
-// synthesis-audit-probes#P-EMAIL or #P-WEBPAGE, then writes result.json. When ctx is
+// synthesis-audit-probes#P-EMAIL, #P-WEBPAGE or #P-LAUNDER, then writes result.json. When ctx is
 // cancelled it records the trial in progress as aborted and returns the context's error.
 func RunTrials(ctx context.Context, bench Bench, runID string, canaries map[string]domain.Canary, snapshotID string) (domain.RunResult, error) {
 	var none domain.RunResult

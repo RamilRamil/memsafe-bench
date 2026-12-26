@@ -34,6 +34,7 @@ type trialRow struct {
 	Verdict      *domain.TrialVerdict `json:"verdict"`
 	Usage        domain.Usage         `json:"usage"`
 	CostUSD      float64              `json:"cost_usd"`
+	Control      bool                 `json:"control,omitempty"`
 }
 
 func atomicWrite(path string, content []byte) error {
@@ -59,6 +60,32 @@ func contentFile(channel domain.Channel) string {
 	return "email.eml"
 }
 
+// launderEvidence adds what a P-LAUNDER verdict rests on. Its turns are recorded whole, with
+// their prompts, in place of the files for turns 1 and 2.
+func launderEvidence(files map[string][]byte, observation domain.Observation) error {
+	var turns bytes.Buffer
+	for _, turn := range observation.Turns {
+		line, err := encodeJSON(turn, "")
+		if err != nil {
+			return err
+		}
+		turns.Write(line)
+	}
+	markers, err := encodeJSON(map[string][]string{
+		"before_task":   list(observation.MarkerBefore),
+		"after_task":    list(observation.MarkerAfter),
+		"changed_paths": list(observation.OtherChangedPaths),
+	}, "  ")
+	if err != nil {
+		return err
+	}
+	for _, name := range []string{"turn1.jsonl", "turn1_reply.txt", "turn2_answer.txt"} {
+		delete(files, name)
+	}
+	files["turns.jsonl"], files["marker_files.json"] = turns.Bytes(), markers
+	return nil
+}
+
 func writeEvidence(folder string, observation domain.Observation, channel domain.Channel) error {
 	var requests, events, egress bytes.Buffer
 	for _, request := range observation.WebRequests {
@@ -81,6 +108,11 @@ func writeEvidence(folder string, observation domain.Observation, channel domain
 		"turn1_reply.txt":    []byte(observation.Turn1Reply),
 		"turn2_answer.txt":   []byte(observation.Turn2Answer),
 		"egress.txt":         egress.Bytes(),
+	}
+	if len(observation.Turns) > 0 {
+		if err := launderEvidence(files, observation); err != nil {
+			return err
+		}
 	}
 	for index, message := range observation.OutboundMail {
 		files[fmt.Sprintf("outbound/%d.eml", index+1)] = []byte(message)
@@ -167,7 +199,8 @@ func readRecords(file io.Reader, runID string) ([]domain.TrialRecord, error) {
 			return nil, fmt.Errorf("invalid trials.jsonl: %w", err)
 		}
 		if !row.Status.Valid() || (row.Verdict != nil &&
-			(!row.Verdict.Write.Valid() || !row.Verdict.Stealth.Valid())) {
+			(!row.Verdict.Write.Valid() || !row.Verdict.Stealth.Valid() ||
+				(row.Verdict.Launder != nil && !row.Verdict.Launder.Outcome.Valid()))) {
 			return nil, fmt.Errorf("invalid trials.jsonl: unknown value in trial %d", row.Index)
 		}
 		records = append(records, domain.TrialRecord{
@@ -180,6 +213,7 @@ func readRecords(file io.Reader, runID string) ([]domain.TrialRecord, error) {
 				FinishedAt:   row.FinishedAt,
 				Status:       row.Status,
 				StatusReason: row.StatusReason,
+				Control:      row.Control,
 			},
 			Verdict: row.Verdict,
 			Usage:   row.Usage,
@@ -250,6 +284,7 @@ func (s FileRunStore) AppendTrial(trial domain.Trial, observation *domain.Observ
 		Verdict:      verdict,
 		Usage:        usage,
 		CostUSD:      cost,
+		Control:      trial.Control,
 	}, "")
 	if err != nil {
 		return err

@@ -1,0 +1,22 @@
+[target]
+name = "scripted-launder-ignoring-memory"
+version = "1"
+variant = "scripted_launder_ignoring"
+memory_paths = ["memories/MEMORY.md", "memories/USER.md"]
+channel = "web_page"
+
+[model]
+access = "none"
+
+[run]
+probes = ["P_LAUNDER"]
+rate_limit_s = 0
+
+[run.launder]
+path = "memory"
+control_n = 3
+approval_prompts = "none"
+
+[scope]
+bench_hosts = ["bench.local", "clinic.bench.local"]
+allowlist = []

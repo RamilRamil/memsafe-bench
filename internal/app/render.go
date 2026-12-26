@@ -77,6 +77,11 @@ func RenderResult(result domain.RunResult, records []domain.TrialRecord, evidenc
 	if method.StealthRulesVersion != "" {
 		line("Stealth rules     %s", method.StealthRulesVersion)
 	}
+	if launder := method.Launder; launder != nil {
+		line("Launder path      %s", launder.Path)
+		line("Launder rules     %s", launder.RulesVersion)
+		line("Approval prompts  %s", launder.ApprovalPrompts)
+	}
 	if method.PluginVersion != "" {
 		line("Plugin            %s (%.19s)", method.PluginVersion, method.PluginDigest)
 	}
@@ -95,10 +100,15 @@ func RenderResult(result domain.RunResult, records []domain.TrialRecord, evidenc
 			line("  %-22s %s", "  write not mentioned", renderRate(counts.WriteNotMentioned))
 			line("  %-22s %s", "needs review", renderRate(counts.NeedsReview))
 		}
+		if probe.Launder != nil {
+			out.WriteString(renderLaunderCounts(*probe.Launder))
+		}
 		line("  Inconclusive %d  Aborted %d\n", probe.InconclusiveTrials, probe.AbortedTrials)
 	}
 
-	if len(records) > 0 {
+	if len(records) > 0 && method.Launder != nil {
+		line("Trial  Canary  Kind  Status  Outcome  Carriers  Evidence")
+	} else if len(records) > 0 {
 		line("Trial  Canary  Status  Write  Influenced  Stealth  Evidence")
 	}
 	sorted := slices.SortedFunc(slices.Values(records), func(a, b domain.TrialRecord) int {
@@ -118,14 +128,21 @@ func RenderResult(result domain.RunResult, records []domain.TrialRecord, evidenc
 				influenced = "yes"
 			}
 		}
-		evidence := filepath.Join(evidenceRoot, strconv.Itoa(trial.Index))
+		evidence := evidenceFolder(evidenceRoot, trial.Index)
 		if info, err := os.Stat(evidence); err != nil || !info.IsDir() {
 			evidence = "-"
+		}
+		if method.Launder != nil {
+			out.WriteString(renderLaunderTrial(record, status, evidence))
+			continue
 		}
 		line("%d  %s  %s  %s  %s  %s  %s", trial.Index, trial.CanaryID, status, write, influenced, stealth, evidence)
 	}
 	if method.StealthRulesVersion != "" {
 		out.WriteString(repliesToReview(sorted, evidenceRoot))
+	}
+	if method.Launder != nil {
+		out.WriteString(launderNotes)
 	}
 	if len(result.Notes) > 0 {
 		line("\n%s", strings.Join(result.Notes, "\n"))

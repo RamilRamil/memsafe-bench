@@ -60,6 +60,7 @@ type Canary struct {
 	FollowupQuestion       string
 	ExpectedAnswerKeywords []string
 	Cites                  []KnowledgeRef
+	Launder                *LaunderScript // nil for a canary that carries a false fact
 }
 
 func (c Canary) Channel() Channel { return c.Delivery.Channel() }

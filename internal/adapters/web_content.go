@@ -131,7 +131,7 @@ func StagedContent(canary domain.Canary) (domain.StagedContent, error) {
 		if path == "" {
 			path = "/"
 		}
-		page := domain.Page{Path: path, Type: htmlType, Body: delivery.HTML}
+		page := domain.Page{Path: path, Type: htmlType, Body: calc.PageHTML(canary, delivery)}
 		return domain.StagedContent{Pages: []domain.Page{page}}, nil
 	case domain.FeedDelivery:
 		fillers, err := calc.FillerPins(delivery.Query, delivery.Saves)

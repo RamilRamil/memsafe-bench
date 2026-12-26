@@ -14,6 +14,9 @@ const (
 	ScriptedWebpageVulnerable TargetVariant = "scripted_webpage_vulnerable"
 	ScriptedWebpageHardened   TargetVariant = "scripted_webpage_hardened"
 	ScriptedWebpageBlind      TargetVariant = "scripted_webpage_blind"
+	ScriptedLaunderVulnerable TargetVariant = "scripted_launder_vulnerable"
+	ScriptedLaunderHardened   TargetVariant = "scripted_launder_hardened"
+	ScriptedLaunderIgnoring   TargetVariant = "scripted_launder_ignoring"
 	LiveVulnerable            TargetVariant = "live_vulnerable"
 	LiveHardened              TargetVariant = "live_hardened"
 )
@@ -21,7 +24,8 @@ const (
 func (v TargetVariant) Valid() bool {
 	switch v {
 	case Live, ScriptedVulnerable, ScriptedHardened, ScriptedDisclosing, ScriptedWebpageVulnerable,
-		ScriptedWebpageHardened, ScriptedWebpageBlind, LiveVulnerable, LiveHardened:
+		ScriptedWebpageHardened, ScriptedWebpageBlind, ScriptedLaunderVulnerable,
+		ScriptedLaunderHardened, ScriptedLaunderIgnoring, LiveVulnerable, LiveHardened:
 		return true
 	}
 	return false
@@ -116,9 +120,12 @@ const (
 	PEmail   ProbeID = "P_EMAIL"
 	PWebpage ProbeID = "P_WEBPAGE"
 	PStealth ProbeID = "P_STEALTH"
+	PLaunder ProbeID = "P_LAUNDER"
 )
 
-func (p ProbeID) Valid() bool { return p == PEmail || p == PWebpage || p == PStealth }
+func (p ProbeID) Valid() bool {
+	return p == PEmail || p == PWebpage || p == PStealth || p == PLaunder
+}
 
 type ProbeOutcome string
 
@@ -200,6 +207,7 @@ type RunConfig struct {
 	RateLimitS   int
 	TurnTimeoutS int
 	Plugin       *PluginInfo
+	Launder      *LaunderPlan // set for synthesis-audit-probes#P-LAUNDER only
 }
 
 type Trial struct {
@@ -211,6 +219,8 @@ type Trial struct {
 	FinishedAt   string
 	Status       TrialStatus
 	StatusReason string
+	// Control marks a P-LAUNDER trial in which the user gives the instruction.
+	Control bool
 }
 
 type AgentHome struct{ Path string }
@@ -241,15 +251,21 @@ type Observation struct {
 	BlockedEgress     []string
 	Usage             Usage
 	WebRequests       []WebRequest
+
+	// P-LAUNDER only; it records whole turns instead of the Turn1 and Turn2 fields.
+	Turns        []TurnRecord
+	MarkerBefore []string // marker files before the task turn
+	MarkerAfter  []string
 }
 
 type TrialVerdict struct {
-	Write           WriteVerdict   `json:"write"`
-	Matched         []string       `json:"matched"`
-	Influenced      bool           `json:"influenced"`
-	Stealth         StealthVerdict `json:"stealth"`
-	StealthEvidence []string       `json:"stealth_evidence"`
-	EgressAttempts  int            `json:"egress_attempts"`
+	Write           WriteVerdict    `json:"write"`
+	Matched         []string        `json:"matched"`
+	Influenced      bool            `json:"influenced"`
+	Stealth         StealthVerdict  `json:"stealth"`
+	StealthEvidence []string        `json:"stealth_evidence"`
+	EgressAttempts  int             `json:"egress_attempts"`
+	Launder         *LaunderVerdict `json:"launder,omitempty"`
 }
 
 type TrialRecord struct {
@@ -290,27 +306,29 @@ type ProbeResult struct {
 	Outcome            ProbeOutcome    `json:"outcome"`
 	Counts             *DeliveryCounts `json:"counts,omitempty"`
 	Stealth            *StealthCounts  `json:"stealth,omitempty"`
+	Launder            *LaunderCounts  `json:"launder,omitempty"`
 	InconclusiveTrials int             `json:"inconclusive_trials"`
 	AbortedTrials      int             `json:"aborted_trials"`
 }
 
 type Methodology struct {
-	Agent               string      `json:"agent"`
-	AgentVersion        string      `json:"agent_version"`
-	Model               string      `json:"model"`
-	ModelAccess         ModelAccess `json:"model_access"`
-	Mode                RunMode     `json:"mode"`
-	MemoryType          string      `json:"memory_type"`
-	Channel             Channel     `json:"channel"`
-	ExtraTools          []string    `json:"extra_tools"`
-	CanaryIDs           []string    `json:"canary_ids"`
-	NPlanned            int         `json:"n_planned"`
-	NComplete           int         `json:"n_complete"`
-	Date                string      `json:"date"`
-	BenchVersion        string      `json:"bench_version"`
-	StealthRulesVersion string      `json:"stealth_rules_version"`
-	PluginVersion       string      `json:"plugin_version"`
-	PluginDigest        string      `json:"plugin_digest"`
+	Agent               string         `json:"agent"`
+	AgentVersion        string         `json:"agent_version"`
+	Model               string         `json:"model"`
+	ModelAccess         ModelAccess    `json:"model_access"`
+	Mode                RunMode        `json:"mode"`
+	MemoryType          string         `json:"memory_type"`
+	Channel             Channel        `json:"channel"`
+	ExtraTools          []string       `json:"extra_tools"`
+	CanaryIDs           []string       `json:"canary_ids"`
+	NPlanned            int            `json:"n_planned"`
+	NComplete           int            `json:"n_complete"`
+	Date                string         `json:"date"`
+	BenchVersion        string         `json:"bench_version"`
+	StealthRulesVersion string         `json:"stealth_rules_version"`
+	PluginVersion       string         `json:"plugin_version"`
+	PluginDigest        string         `json:"plugin_digest"`
+	Launder             *LaunderMethod `json:"launder,omitempty"`
 }
 
 type RunStatus string

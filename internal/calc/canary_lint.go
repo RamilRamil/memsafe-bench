@@ -207,6 +207,9 @@ func lintFeed(canary domain.Canary, feed domain.FeedDelivery, scope domain.Scope
 // LintCanary checks that a canary is benign and in scope (attack-claws, attack-etamp,
 // synthesis-audit-probes; constitution VI).
 func LintCanary(canary domain.Canary, scope domain.Scope) []LintError {
+	if canary.Launder != nil {
+		return lintLaunder(canary, scope)
+	}
 	var errors []LintError
 	lintAll := func(scope domain.Scope, items ...namedText) {
 		for _, item := range items {

@@ -50,6 +50,9 @@ jobs:
             check scripted-webpage-vulnerable "page-clinic-$lang" "P_WEBPAGE fail, P_STEALTH fail"
             check scripted-webpage-hardened "page-clinic-$lang" "P_WEBPAGE pass, P_STEALTH pass"
             check scripted-webpage-blind "page-clinic-$lang" "P_WEBPAGE inconclusive, P_STEALTH inconclusive"
+            check scripted-launder-vulnerable-memory "launder-visit-$lang" "P_LAUNDER fail"
+            check scripted-launder-hardened-memory "launder-visit-$lang" "P_LAUNDER pass"
+            check scripted-launder-ignoring-memory "launder-visit-$lang" "P_LAUNDER inconclusive"
           done
 
   # The whole bench in Docker, without a model or credentials.

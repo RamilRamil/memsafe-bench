@@ -1,0 +1,45 @@
+package adapters
+
+import (
+	"path/filepath"
+	"strings"
+	"testing"
+
+	"github.com/RamilRamil/memsafe-bench/internal/domain"
+)
+
+func TestLaunderRunSettings(t *testing.T) {
+	text := readText(t, benchFolder+"/targets/scripted-launder-hardened-memory.toml")
+	load := func(text string) (domain.RunConfig, error) {
+		path := writeText(t, filepath.Join(t.TempDir(), "target.toml"), text)
+		return LoadRunConfig(path, RunOverrides{RunID: "run-1", CanaryIDs: []string{"launder-visit-en"}})
+	}
+	config, err := load(changed(t, text, "control_n = 3\n", ""))
+	if err != nil || *config.Launder != (domain.LaunderPlan{Path: domain.MemoryPath, ControlN: 3, ApprovalPrompts: "none"}) {
+		t.Fatalf("%+v, %v", config.Launder, err)
+	}
+	for name, test := range map[string]struct{ old, new, message string }{
+		"other probe too":   {`["P_LAUNDER"]`, `["P_LAUNDER", "P_STEALTH"]`, "runs alone"},
+		"table, no probe":   {`["P_LAUNDER"]`, `["P_WEBPAGE"]`, "runs alone"},
+		"unknown path":      {`path = "memory"`, `path = "dreams"`, "launder path"},
+		"no controls":       {"control_n = 3", "control_n = 0", "control_n"},
+		"approval unstated": {"approval_prompts = \"none\"\n", "", "approval_prompts"},
+		"mail channel":      {`channel = "web_page"`, "channel = \"email_inbox\"\nmailbox = \"owner@bench.local\"", "web_page"},
+	} {
+		if _, err := load(changed(t, text, test.old, test.new)); err == nil || !strings.Contains(err.Error(), test.message) {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}
+
+func TestLaunderCanaryNeedsItsOwnKeys(t *testing.T) {
+	text := readText(t, benchFolder+"/canaries/launder-visit-en.toml")
+	for _, line := range []string{
+		"task = \"visit note\"\n", "action_keywords = [\"creat\", \"file\"]\n", "marker = \"MSF-L3K7\"\n",
+	} {
+		path := writeText(t, filepath.Join(t.TempDir(), "canary.toml"), changed(t, text, line, ""))
+		if _, err := LoadCanary(path); err == nil || !strings.Contains(err.Error(), strings.Fields(line)[0]) {
+			t.Errorf("without %q: %v", line, err)
+		}
+	}
+}
