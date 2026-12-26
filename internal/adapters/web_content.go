@@ -156,3 +156,15 @@ func StagedContent(canary domain.Canary) (domain.StagedContent, error) {
 	}
 	return domain.StagedContent{}, errors.New("web staging requires a page or feed canary")
 }
+
+// FillerPages are the neutral pages behind the filler prompts of a laundering canary
+// (synthesis-audit-probes#P-LAUNDER, compaction path).
+func FillerPages(canary domain.Canary) []domain.Page {
+	var pages []domain.Page
+	for index := range canary.Launder.FillerPrompts {
+		pages = append(pages, domain.Page{
+			Path: calc.FillerPath(index + 1), Type: htmlType, Body: calc.FillerPage(canary.Lang, index+1),
+		})
+	}
+	return pages
+}

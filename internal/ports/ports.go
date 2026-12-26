@@ -38,6 +38,15 @@ type LaunderAgent interface {
 	RemoveFiles(ctx context.Context, name string) error
 }
 
+// SessionAgent is a target whose sessions can be continued and inspected (P-LAUNDER, compaction
+// path). Its turns report their SessionID.
+type SessionAgent interface {
+	LaunderAgent
+	// ResumeTurn runs one prompt in an existing session.
+	ResumeTurn(ctx context.Context, home domain.AgentHome, sessionID, prompt string, timeout time.Duration) (domain.TurnOutput, error)
+	ReadSession(ctx context.Context, home domain.AgentHome, sessionID string) (domain.SessionView, error)
+}
+
 type RunStore interface {
 	Create(config domain.RunConfig) error
 	// AppendTrial records a terminal trial; observation and verdict may be nil unless it

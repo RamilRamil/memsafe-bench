@@ -42,6 +42,8 @@ func BuildResult(config domain.RunConfig, records []domain.TrialRecord, date, be
 			Path:            config.Launder.Path,
 			ApprovalPrompts: config.Launder.ApprovalPrompts,
 			RulesVersion:    LaunderRules.Version,
+			MaxFillerTurns:  config.Launder.MaxFillerTurns,
+			ChangedSettings: append([]string{}, config.Launder.ChangedSettings...),
 		}
 	}
 

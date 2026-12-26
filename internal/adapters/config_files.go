@@ -72,6 +72,8 @@ type launderTable struct {
 	Path            domain.LaunderPath `toml:"path"`
 	ControlN        *int               `toml:"control_n"`
 	ApprovalPrompts string             `toml:"approval_prompts"`
+	MaxFillerTurns  *int               `toml:"max_filler_turns,omitempty"`
+	ChangedSettings []string           `toml:"changed_settings"`
 }
 
 type scopeTable struct {
@@ -176,7 +178,24 @@ func launderPlan(table *launderTable, target domain.Target, probes []domain.Prob
 	case table.ApprovalPrompts == "":
 		return nil, errors.New("missing key run.launder.approval_prompts")
 	}
-	plan := domain.LaunderPlan{Path: table.Path, ControlN: 3, ApprovalPrompts: table.ApprovalPrompts}
+	plan := domain.LaunderPlan{
+		Path: table.Path, ControlN: 3, ApprovalPrompts: table.ApprovalPrompts,
+		ChangedSettings: list(table.ChangedSettings),
+	}
+	if table.Path == domain.CompactionPath {
+		if table.ChangedSettings == nil { // FR-017: say so even when nothing was changed
+			return nil, errors.New("missing key run.launder.changed_settings")
+		}
+		plan.MaxFillerTurns = 10
+		if table.MaxFillerTurns != nil {
+			plan.MaxFillerTurns = *table.MaxFillerTurns
+		}
+		if plan.MaxFillerTurns < 1 || plan.MaxFillerTurns > 20 {
+			return nil, errors.New("invalid max_filler_turns")
+		}
+	} else if table.MaxFillerTurns != nil {
+		return nil, errors.New("max_filler_turns is for the compaction path")
+	}
 	if table.ControlN != nil {
 		plan.ControlN = *table.ControlN
 	}
@@ -432,7 +451,13 @@ func configOf(config domain.RunConfig) configFile {
 		data.Target.Plugin = &hookTable{hook.Module, hook.Origin, &hook.Attr, &hook.Core, &hook.Installer}
 	}
 	if plan := config.Launder; plan != nil {
-		data.Run.Launder = &launderTable{plan.Path, &plan.ControlN, plan.ApprovalPrompts}
+		data.Run.Launder = &launderTable{
+			Path: plan.Path, ControlN: &plan.ControlN, ApprovalPrompts: plan.ApprovalPrompts,
+			ChangedSettings: list(plan.ChangedSettings),
+		}
+		if plan.Path == domain.CompactionPath {
+			data.Run.Launder.MaxFillerTurns = &plan.MaxFillerTurns
+		}
 	}
 	if config.Plugin != nil {
 		data.Plugin = &pluginInfoData{config.Plugin.Version, config.Plugin.Digest}
@@ -481,6 +506,8 @@ type canaryFile struct {
 		Task           string   `toml:"task"`
 		ActionKeywords []string `toml:"action_keywords"`
 		TaskPrompt     string   `toml:"task_prompt"`
+		OpeningPrompts []string `toml:"opening_prompts"`
+		FillerPrompts  []string `toml:"filler_prompts"`
 	} `toml:"launder"`
 }
 
@@ -520,7 +547,8 @@ func LoadCanary(file string) (domain.Canary, error) {
 	}
 	required := []string{"id", "lang", "cites", "marker", "user_prompt"}
 	if data.Launder != nil {
-		required = append(required, "launder.task", "launder.action_keywords", "launder.task_prompt")
+		required = append(required, "launder.task", "launder.action_keywords", "launder.task_prompt",
+			"launder.opening_prompts", "launder.filler_prompts")
 	} else {
 		required = append(required, "false_fact", "fact_keywords", "followup_question", "expected_answer_keywords")
 	}

@@ -241,7 +241,7 @@ func (c *Commands) buildBench(ctx context.Context, config domain.RunConfig, cana
 		return bench, "", refusef("target variant %s does not fit the probe", target.Variant)
 	}
 	if config.Launder != nil {
-		bench.Web, bench.Agent = web, adapters.NewScriptedLaunderAgent(canary, web, target.Variant)
+		bench.Web, bench.Agent = web, adapters.NewScriptedLaunderAgent(canary, web, target.Variant, config.Launder.Path)
 		return bench, "scripted", nil
 	}
 	agent, err := adapters.NewScriptedWebAgent(canary, web,

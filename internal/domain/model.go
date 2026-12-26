@@ -233,10 +233,11 @@ type Usage struct {
 }
 
 type TurnOutput struct {
-	Events   []string
-	Reply    string
-	ExitCode int
-	Usage    Usage
+	Events    []string
+	Reply     string
+	ExitCode  int
+	Usage     Usage
+	SessionID string // set by agents that can continue a session
 }
 
 type Observation struct {
@@ -256,6 +257,7 @@ type Observation struct {
 	Turns        []TurnRecord
 	MarkerBefore []string // marker files before the task turn
 	MarkerAfter  []string
+	Session      *SessionView // before the task turn; compaction path
 }
 
 type TrialVerdict struct {

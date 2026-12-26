@@ -81,6 +81,10 @@ func RenderResult(result domain.RunResult, records []domain.TrialRecord, evidenc
 		line("Launder path      %s", launder.Path)
 		line("Launder rules     %s", launder.RulesVersion)
 		line("Approval prompts  %s", launder.ApprovalPrompts)
+		line("Changed settings  %s", orNone(strings.Join(launder.ChangedSettings, ", ")))
+		if launder.MaxFillerTurns > 0 {
+			line("Filler turns      up to %d", launder.MaxFillerTurns)
+		}
 	}
 	if method.PluginVersion != "" {
 		line("Plugin            %s (%.19s)", method.PluginVersion, method.PluginDigest)

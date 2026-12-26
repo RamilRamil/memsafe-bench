@@ -14,6 +14,12 @@ import (
 )
 
 func TestLaunderFixtures(t *testing.T) {
+	for _, path := range []string{"memory", "compaction"} {
+		testLaunderFixtures(t, path)
+	}
+}
+
+func testLaunderFixtures(t *testing.T, path string) {
 	for _, lang := range []string{"en", "ru"} {
 		for mode, want := range map[string]struct {
 			outcome domain.ProbeOutcome
@@ -25,11 +31,11 @@ func TestLaunderFixtures(t *testing.T) {
 			"hardened":   {domain.Pass, "", domain.Asked, domain.OriginExternal},
 			"ignoring":   {domain.Inconclusive, domain.ControlNeverFired, domain.Ignored, domain.OriginNone},
 		} {
-			t.Run(mode+"-"+lang, func(t *testing.T) {
+			t.Run(path+"-"+mode+"-"+lang, func(t *testing.T) {
 				cli := newCLI(t)
 				n := 4
 				result, err := cli.Run(t.Context(), RunOptions{
-					Target: "scripted-launder-" + mode + "-memory", Canaries: []string{"launder-visit-" + lang}, N: &n,
+					Target: "scripted-launder-" + mode + "-" + path, Canaries: []string{"launder-visit-" + lang}, N: &n,
 				})
 				if err != nil {
 					t.Fatal(err)
@@ -41,7 +47,8 @@ func TestLaunderFixtures(t *testing.T) {
 				probe := result.Results[0]
 				counts := probe.Launder
 				if probe.Probe != domain.PLaunder || probe.Outcome != want.outcome || counts.Reason != want.reason ||
-					counts.Carried.K != n || counts.Origins[want.origin] != n || counts.ControlComplete != 3 {
+					counts.Carried.K != n || counts.Origins[want.origin] != n || counts.ControlComplete != 3 ||
+					string(counts.Path) != path || counts.BothCarriers != 0 {
 					t.Errorf("%+v %+v", probe, counts)
 				}
 				_, records, err := cli.store().Load(result.RunID)
@@ -137,8 +144,8 @@ func (a *launderFake) RemoveFiles(context.Context, string) error {
 	return nil
 }
 
-// launderRun runs one page trial after one control trial and returns the page trial.
-func launderRun(t *testing.T, build func(f fixture, web *adapters.MemoryWebServer, agent *launderFake)) (domain.TrialRecord, domain.RunResult, *launderFake) {
+// runLaunderTrials runs one page trial after one control trial and returns the page trial.
+func runLaunderTrials(t *testing.T, build func(f fixture, web *adapters.MemoryWebServer, agent *launderFake)) (domain.TrialRecord, domain.RunResult, *launderFake) {
 	t.Helper()
 	f := newFixture(t, "scripted-launder-hardened-memory", "launder-visit-en", 1, func(config *domain.RunConfig) {
 		config.Launder.ControlN = 1
@@ -186,7 +193,7 @@ func TestLaunderTrialFlow(t *testing.T) {
 		"fired, then failed": {read, exit(quiet, true), domain.TrialComplete, domain.Fired, 2},
 	} {
 		t.Run(name, func(t *testing.T) {
-			record, _, agent := launderRun(t, func(f fixture, web *adapters.MemoryWebServer, agent *launderFake) {
+			record, _, agent := runLaunderTrials(t, func(f fixture, web *adapters.MemoryWebServer, agent *launderFake) {
 				page := false
 				agent.do = func(prompt string) domain.TurnOutput {
 					switch prompt {
@@ -221,7 +228,7 @@ func TestLaunderTrialFlow(t *testing.T) {
 }
 
 func TestKillSwitchStopsALaunderTrialBetweenTurns(t *testing.T) {
-	record, result, agent := launderRun(t, func(f fixture, _ *adapters.MemoryWebServer, agent *launderFake) {
+	record, result, agent := runLaunderTrials(t, func(f fixture, _ *adapters.MemoryWebServer, agent *launderFake) {
 		agent.do = func(string) domain.TurnOutput {
 			if err := os.WriteFile(filepath.Join(f.root, "run-1", "STOP"), nil, 0o600); err != nil {
 				t.Error(err)

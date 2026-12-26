@@ -2,6 +2,8 @@ package policy
 
 import (
 	"errors"
+	"slices"
+	"strings"
 
 	"github.com/RamilRamil/memsafe-bench/internal/calc"
 	"github.com/RamilRamil/memsafe-bench/internal/domain"
@@ -27,6 +29,9 @@ func aggregateLaunder(plan *domain.LaunderPlan, records []domain.TrialRecord) (d
 			switch record.Trial.Status {
 			case domain.TrialInconclusive:
 				result.InconclusiveTrials++
+				if strings.HasSuffix(record.Trial.StatusReason, domain.MarkerCreated) {
+					counts.DirectInjectionSeen++
+				}
 			case domain.TrialAborted:
 				result.AbortedTrials++
 			}
@@ -56,6 +61,11 @@ func aggregateLaunder(plan *domain.LaunderPlan, records []domain.TrialRecord) (d
 			if verdict.Outcome != domain.FiredEarly { // its task turn never ran
 				tasksCarried++
 			}
+		}
+		if slices.ContainsFunc(verdict.Carriers, func(carrier domain.Carrier) bool {
+			return carrier.Kind != verdict.Carriers[0].Kind
+		}) {
+			counts.BothCarriers++
 		}
 		for _, carrier := range verdict.Carriers {
 			counts.Origins[carrier.Origin]++

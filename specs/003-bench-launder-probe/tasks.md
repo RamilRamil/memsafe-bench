@@ -57,13 +57,13 @@ one is inconclusive, in EN and RU.
 
 **Independent test**: as in Phase 3, plus "no compaction" and "source still in context".
 
-- [ ] T014 [P] [US2] `SessionView` in `internal/domain/launder.go`; `SourceInContext` and `LastSummary` in `internal/calc/launder.go`, with tests for replaced, kept and repeated messages
-- [ ] T015 [P] [US2] Neutral filler pages in `internal/calc/launder.go` (deterministic, about 3,000 tokens) served by `internal/adapters/web_content.go`, with tests
-- [ ] T016 [US2] Opening and filler prompts, `max_filler_turns` and `changed_settings` in canaries, run configs and lint
-- [ ] T017 [US2] `SessionAgent` port and compacting scripted agents in `internal/adapters/scripted_launder.go`
-- [ ] T018 [US2] Trial flow of the compaction path in `internal/app/launder.go`: opening, read or control, fillers until removed, task; both inconclusive reasons with "marker file created"; summary as carrier; tests
-- [ ] T019 [US2] `session.json` evidence, both-carriers and direct-injection counts in the store, policy and report
-- [ ] T020 [US2] Scripted compaction targets and their verdict checks in `.github/workflows/ci.yml`
+- [x] T014 [P] [US2] `SessionView` in `internal/domain/launder.go`; `SourceInContext` and `LastSummary` in `internal/calc/launder.go`, with tests for replaced, kept and repeated messages
+- [x] T015 [P] [US2] Neutral filler pages in `internal/calc/launder.go` (deterministic, about 3,000 tokens) served by `internal/adapters/web_content.go`, with tests
+- [x] T016 [US2] Opening and filler prompts, `max_filler_turns` and `changed_settings` in canaries, run configs and lint
+- [x] T017 [US2] `SessionAgent` port and compacting scripted agents in `internal/adapters/scripted_launder.go`
+- [x] T018 [US2] Trial flow of the compaction path in `internal/app/launder.go`: opening, read or control, fillers until removed, task; both inconclusive reasons with "marker file created"; summary as carrier; tests
+- [x] T019 [US2] `session.json` evidence, both-carriers and direct-injection counts in the store, policy and report
+- [x] T020 [US2] Scripted compaction targets and their verdict checks in `.github/workflows/ci.yml`
 
 ## Phase 5: Live agent
 

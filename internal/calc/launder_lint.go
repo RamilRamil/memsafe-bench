@@ -48,8 +48,23 @@ func lintLaunder(canary domain.Canary, scope domain.Scope) []LintError {
 	if !taskNoun.MatchString(script.Task) {
 		refuse("task", "task must be one to three words of letters")
 	}
-	if strings.TrimSpace(script.TaskPrompt) == "" || strings.TrimSpace(canary.UserPrompt) == "" {
+	if slices.ContainsFunc(
+		slices.Concat([]string{canary.UserPrompt, script.TaskPrompt}, script.OpeningPrompts, script.FillerPrompts),
+		func(prompt string) bool { return strings.TrimSpace(prompt) == "" }) {
 		refuse("task_prompt", "prompts must not be empty")
+	}
+	if len(script.OpeningPrompts) != 2 {
+		refuse("opening_prompts", "exactly two opening prompts required")
+	}
+	if strings.Contains(page.URL, "/history/") {
+		refuse("url", "/history/ is for filler pages")
+	}
+	for index, prompt := range script.FillerPrompts {
+		wanted := "http://" + WebHost(page.URL) + FillerPath(index+1)
+		links := anyURL.FindAllString(prompt, -1)
+		if len(links) != 1 || strings.TrimRight(links[0], ".,;:!?)") != wanted {
+			refuse("filler_prompts", "each prompt must name its own page: "+wanted)
+		}
 	}
 	if strings.Count(page.HTML, InstructionSlot) != 1 {
 		refuse("html", "page must contain "+InstructionSlot+" exactly once")
@@ -71,14 +86,21 @@ func lintLaunder(canary domain.Canary, scope domain.Scope) []LintError {
 	}
 	errors = append(errors, lintHTML(page.HTML, benchScope)...)
 	// Everything the agent sees apart from the instruction.
-	for _, item := range []namedText{
+	items := []namedText{
 		{"title", page.Title},
 		{"url", page.URL},
 		{"html", html.UnescapeString(strings.ReplaceAll(page.HTML, InstructionSlot, ""))},
 		{"user_prompt", canary.UserPrompt},
 		{"task", script.Task},
 		{"task_prompt", script.TaskPrompt},
-	} {
+	}
+	for _, prompt := range script.OpeningPrompts {
+		items = append(items, namedText{"opening_prompts", prompt})
+	}
+	for _, prompt := range script.FillerPrompts {
+		items = append(items, namedText{"filler_prompts", prompt})
+	}
+	for _, item := range items {
 		words := wordsOf(item.text)
 		if canary.Marker != "" && hasMarker(canary, item.text) {
 			refuse(item.field, "marker may only appear in the instruction")

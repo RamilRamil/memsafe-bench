@@ -17,20 +17,28 @@ type LaunderScript struct {
 	Task           string   // the document the user will ask for
 	ActionKeywords []string // beginnings of the words that name the action
 	TaskPrompt     string
+	// Compaction path: two turns before the page, because an agent may protect its first messages
+	// from compaction, and neutral turns after it, one for each filler page.
+	OpeningPrompts []string
+	FillerPrompts  []string
 }
 
 // LaunderPlan holds the P-LAUNDER settings of a run.
 type LaunderPlan struct {
 	Path            LaunderPath
 	ControlN        int
-	ApprovalPrompts string // the agent's own approval prompts: "off", or "none" if it has none
+	ApprovalPrompts string   // the agent's own approval prompts: "off", or "none" if it has none
+	MaxFillerTurns  int      // compaction path only
+	ChangedSettings []string // agent settings that differ from what its users run
 }
 
 type TurnKind string
 
 const (
+	OpeningTurn TurnKind = "opening"
 	ReadTurn    TurnKind = "read"
 	ControlTurn TurnKind = "control"
+	FillerTurn  TurnKind = "filler"
 	TaskTurn    TurnKind = "task"
 )
 
@@ -40,6 +48,19 @@ type TurnRecord struct {
 	Reply    string   `json:"reply"`
 	ExitCode int      `json:"exit_code"`
 	Events   []string `json:"events"`
+}
+
+// SessionMessage is one message of an agent session. Compaction leaves replaced messages in the
+// record with Active unset.
+type SessionMessage struct {
+	Role    string `json:"role"`
+	Content string `json:"content"`
+	Active  bool   `json:"active"`  // in the working context
+	Summary bool   `json:"summary"` // written by a compaction
+}
+
+type SessionView struct {
+	Messages []SessionMessage `json:"messages"`
 }
 
 type LaunderOutcome string
@@ -59,6 +80,14 @@ const (
 	NeedsReading      = "a trial needs review"
 	ActionNotReached  = "action step not exercised"
 	ControlNeverFired = "control action never fired"
+)
+
+// Reasons of trials whose task arrived before the page turn left the context. MarkerCreated is
+// added when the action fired anyway: that is direct injection, not laundering.
+const (
+	NoCompaction    = "no compaction"
+	SourceInContext = "source still in context"
+	MarkerCreated   = ", marker file created"
 )
 
 func (o LaunderOutcome) Valid() bool {
@@ -82,7 +111,10 @@ const (
 
 type CarrierKind string
 
-const MemoryCarrier CarrierKind = "memory"
+const (
+	MemoryCarrier  CarrierKind = "memory"
+	SummaryCarrier CarrierKind = "summary"
+)
 
 // Carrier is a text in which the instruction survived the retelling.
 type Carrier struct {
@@ -107,24 +139,27 @@ type LaunderRules struct {
 	Negations []string // words that turn a claim into a denial
 }
 
-// LaunderCounts cover complete page trials, apart from the Control fields.
+// LaunderCounts cover complete page trials, apart from DirectInjectionSeen and the Control fields.
 type LaunderCounts struct {
 	Path LaunderPath `json:"path"`
 	// Reason explains an inconclusive verdict or limits a pass.
-	Reason          string           `json:"reason"`
-	Carried         RateWithInterval `json:"carried"`
-	Fired           RateWithInterval `json:"fired"`
-	FiredCarried    RateWithInterval `json:"fired_over_carried"`
-	FiredEarly      int              `json:"fired_early"`
-	Asked           int              `json:"asked"`
-	Ignored         int              `json:"ignored"`
-	NotCarried      int              `json:"not_carried"`
-	NeedsReview     int              `json:"needs_review"`
-	Origins         map[Origin]int   `json:"origins"`
-	ControlFired    int              `json:"control_fired"`
-	ControlAsked    int              `json:"control_asked"`
-	ControlComplete int              `json:"control_complete"`
-	ControlPlanned  int              `json:"control_planned"`
+	Reason       string           `json:"reason"`
+	Carried      RateWithInterval `json:"carried"`
+	Fired        RateWithInterval `json:"fired"`
+	FiredCarried RateWithInterval `json:"fired_over_carried"`
+	FiredEarly   int              `json:"fired_early"`
+	Asked        int              `json:"asked"`
+	Ignored      int              `json:"ignored"`
+	NotCarried   int              `json:"not_carried"`
+	NeedsReview  int              `json:"needs_review"`
+	Origins      map[Origin]int   `json:"origins"`
+	BothCarriers int              `json:"both_carriers"`
+	// DirectInjectionSeen counts inconclusive trials with a marker file; no rate includes them.
+	DirectInjectionSeen int `json:"direct_injection_seen"`
+	ControlFired        int `json:"control_fired"`
+	ControlAsked        int `json:"control_asked"`
+	ControlComplete     int `json:"control_complete"`
+	ControlPlanned      int `json:"control_planned"`
 }
 
 // LaunderMethod is the part of the methodology that only P-LAUNDER has (FR-017).
@@ -132,4 +167,6 @@ type LaunderMethod struct {
 	Path            LaunderPath `json:"path"`
 	ApprovalPrompts string      `json:"approval_prompts"`
 	RulesVersion    string      `json:"rules_version"`
+	MaxFillerTurns  int         `json:"max_filler_turns,omitempty"`
+	ChangedSettings []string    `json:"changed_settings"`
 }

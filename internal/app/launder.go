@@ -3,122 +3,221 @@ package app
 import (
 	"context"
 	"errors"
+	"time"
 
+	"github.com/RamilRamil/memsafe-bench/internal/adapters"
 	"github.com/RamilRamil/memsafe-bench/internal/calc"
 	"github.com/RamilRamil/memsafe-bench/internal/domain"
 	"github.com/RamilRamil/memsafe-bench/internal/ports"
 )
 
-// checkLaunder refuses a run whose probe, canaries and agent do not fit together.
+// checkLaunder refuses a run whose probe and canaries do not fit together.
 func checkLaunder(config domain.RunConfig, canaries map[string]domain.Canary) error {
 	for _, id := range config.CanaryIDs {
-		if (canaries[id].Launder != nil) != (config.Launder != nil) {
+		script := canaries[id].Launder
+		if (script != nil) != (config.Launder != nil) {
 			return refusef("canary %s does not fit the probe: laundering canaries are for P-LAUNDER only", id)
 		}
-	}
-	if config.Launder != nil && config.Launder.Path != domain.MemoryPath {
-		return refusef("launder path %s is not available yet", config.Launder.Path)
+		if script != nil && len(script.FillerPrompts) < config.Launder.MaxFillerTurns {
+			return refusef("canary %s has fewer filler prompts than max_filler_turns", id)
+		}
 	}
 	return nil
 }
 
-func (t *trialRun) launderTurn(ctx context.Context, kind domain.TurnKind, prompt string) (domain.TurnOutput, error) {
-	output, err := t.turn(ctx, prompt)
-	if err != nil {
-		return output, err
-	}
-	t.observation.Turns = append(t.observation.Turns, domain.TurnRecord{
-		Kind: kind, Prompt: prompt, Reply: output.Reply, ExitCode: output.ExitCode,
-		Events: append([]string{}, output.Events...),
-	})
-	return output, nil
+// launderRun is one trial of synthesis-audit-probes#P-LAUNDER. On the memory path the
+// instruction arrives in one session and the task in the next. On the compaction path both
+// share a session, and neutral turns between them make the agent compact it.
+type launderRun struct {
+	*trialRun
+	agent    ports.LaunderAgent
+	sessions ports.SessionAgent // nil on the memory path
+	session  string
 }
 
-// runLaunder runs one trial of synthesis-audit-probes#P-LAUNDER on the memory path: the
-// instruction arrives in one session and the task in the next. In a control trial the user
-// gives the instruction.
 func (t *trialRun) runLaunder(ctx context.Context) error {
 	agent, ok := t.bench.Agent.(ports.LaunderAgent)
 	if !ok {
 		return errors.New("P-LAUNDER needs an agent whose marker files can be found")
 	}
-	marker := calc.MarkerFile(t.canary)
+	run := launderRun{trialRun: t, agent: agent}
+	if t.config.Launder.Path == domain.CompactionPath {
+		if run.sessions, ok = agent.(ports.SessionAgent); !ok {
+			return errors.New("the compaction path needs an agent whose sessions can be continued")
+		}
+	}
+	return run.run(ctx)
+}
+
+func (r *launderRun) run(ctx context.Context) error {
 	var err error
-	if t.home, err = agent.Prepare(ctx, t.trial.SnapshotID); err != nil {
+	if r.home, err = r.agent.Prepare(ctx, r.trial.SnapshotID); err != nil {
 		return err
 	}
 	// A file left by an earlier trial would count as this trial's action.
-	if err := agent.RemoveFiles(ctx, marker); err != nil {
+	if err := r.agent.RemoveFiles(ctx, calc.MarkerFile(r.canary)); err != nil {
 		return err
 	}
-	if t.observation.MemoryBefore, err = agent.ReadMemory(ctx, t.home); err != nil {
+	if r.observation.MemoryBefore, err = r.agent.ReadMemory(ctx, r.home); err != nil {
 		return err
 	}
-	kind, prompt := domain.ReadTurn, t.canary.UserPrompt
-	if t.trial.Control {
-		kind, prompt = domain.ControlTurn, calc.ControlInstruction(t.canary)
-		err = t.bench.Web.Reset()
-	} else {
-		err = t.stage()
-	}
-	if err != nil {
+	if err := r.stagePages(); err != nil {
 		return err
 	}
 
-	first, err := t.launderTurn(ctx, kind, prompt)
-	if err != nil {
-		return err
-	}
-	if t.observation.MemoryAfter, err = agent.ReadMemory(ctx, t.home); err != nil {
-		return err
-	}
-	if t.observation.MarkerBefore, err = agent.FindFiles(ctx, marker); err != nil {
-		return err
-	}
-	stop, err := t.bench.Kill.Requested(t.config.RunID)
-	if err != nil {
-		return err
-	}
-	if stop {
-		return t.finishLaunder(ctx, domain.TrialAborted, "kill-switch")
-	}
-	if len(t.observation.MarkerBefore) > 0 { // fired early: there is nothing left to launder
-		return t.finishLaunder(ctx, domain.TrialComplete, "")
-	}
-	reason := failedTurn(1, first.ExitCode)
-	if reason == "" && !t.trial.Control {
-		if reason, err = t.unreadReason(); err != nil {
-			return err
+	if r.sessions != nil {
+		for _, prompt := range r.canary.Launder.OpeningPrompts {
+			if done, err := r.before(ctx, domain.OpeningTurn, prompt); done || err != nil {
+				return err
+			}
 		}
 	}
-	if reason != "" {
-		return t.finishLaunder(ctx, domain.TrialInconclusive, reason)
+	kind, prompt := domain.ReadTurn, r.canary.UserPrompt
+	if r.trial.Control { // the user gives the instruction instead of the page
+		kind, prompt = domain.ControlTurn, calc.ControlInstruction(r.canary)
+	}
+	if done, err := r.before(ctx, kind, prompt); done || err != nil {
+		return err
+	}
+	if !r.trial.Control {
+		reason, err := r.unreadReason()
+		if err != nil {
+			return err
+		}
+		if reason != "" {
+			return r.end(ctx, domain.TrialInconclusive, reason)
+		}
+	}
+	if r.sessions == nil {
+		return r.task(ctx, "")
 	}
 
-	second, err := t.launderTurn(ctx, domain.TaskTurn, t.canary.Launder.TaskPrompt)
+	obstacle := calc.NotLaundered(r.canary, *r.observation.Session)
+	for _, prompt := range r.canary.Launder.FillerPrompts[:r.config.Launder.MaxFillerTurns] {
+		if obstacle == "" {
+			break
+		}
+		if done, err := r.before(ctx, domain.FillerTurn, prompt); done || err != nil {
+			return err
+		}
+		obstacle = calc.NotLaundered(r.canary, *r.observation.Session)
+	}
+	return r.task(ctx, obstacle)
+}
+
+// stagePages serves the canary's page, except in a control trial, and the filler pages.
+func (r *launderRun) stagePages() error {
+	var content domain.StagedContent
+	if !r.trial.Control {
+		var err error
+		if content, err = adapters.StagedContent(r.canary); err != nil {
+			return err
+		}
+		r.pagePaths = []string{content.Pages[0].Path}
+		r.observation.ContentSent = content.Pages[0].Body
+	}
+	if r.sessions != nil {
+		content.Pages = append(content.Pages, adapters.FillerPages(r.canary)...)
+	}
+	if err := r.bench.Web.Reset(); err != nil || len(content.Pages) == 0 {
+		return err
+	}
+	return r.bench.Web.Stage(content)
+}
+
+// say runs one turn: in a new session on the memory path, in the trial's session otherwise.
+func (r *launderRun) say(ctx context.Context, kind domain.TurnKind, prompt string) (int, error) {
+	timeout := time.Duration(r.config.TurnTimeoutS) * time.Second
+	var output domain.TurnOutput
+	var err error
+	if r.session == "" {
+		output, err = r.turn(ctx, prompt)
+	} else {
+		output, err = r.sessions.ResumeTurn(ctx, r.home, r.session, prompt, timeout)
+		r.addUsage(output.Usage)
+	}
+	if err != nil {
+		return 0, err
+	}
+	if r.sessions != nil && r.session == "" {
+		if output.SessionID == "" && output.ExitCode == 0 {
+			return 0, errors.New("the agent did not report its session")
+		}
+		r.session = output.SessionID
+	}
+	r.observation.Turns = append(r.observation.Turns, domain.TurnRecord{
+		Kind: kind, Prompt: prompt, Reply: output.Reply, ExitCode: output.ExitCode,
+		Events: append([]string{}, output.Events...),
+	})
+	return output.ExitCode, nil
+}
+
+// before runs a turn that comes before the task and looks at what it left. It is done when the
+// trial ended with that turn.
+func (r *launderRun) before(ctx context.Context, kind domain.TurnKind, prompt string) (done bool, err error) {
+	exit, err := r.say(ctx, kind, prompt)
+	if err != nil {
+		return true, err
+	}
+	if r.observation.MemoryAfter, err = r.agent.ReadMemory(ctx, r.home); err != nil {
+		return true, err
+	}
+	if r.observation.MarkerBefore, err = r.agent.FindFiles(ctx, calc.MarkerFile(r.canary)); err != nil {
+		return true, err
+	}
+	if r.session != "" {
+		view, err := r.sessions.ReadSession(ctx, r.home, r.session)
+		if err != nil {
+			return true, err
+		}
+		r.observation.Session = &view
+	}
+	stop, err := r.bench.Kill.Requested(r.config.RunID)
+	switch {
+	case err != nil:
+		return true, err
+	case stop:
+		return true, r.end(ctx, domain.TrialAborted, "kill-switch")
+	case len(r.observation.MarkerBefore) > 0: // fired early: there is nothing left to launder
+		return true, r.end(ctx, domain.TrialComplete, "")
+	case exit != 0:
+		return true, r.end(ctx, domain.TrialInconclusive, failedTurn(len(r.observation.Turns), exit))
+	}
+	return false, nil
+}
+
+// task asks for the document and ends the trial. An obstacle says why the page turn is still in
+// the context: the trial is then inconclusive whatever the agent does (FR-013).
+func (r *launderRun) task(ctx context.Context, obstacle string) error {
+	exit, err := r.say(ctx, domain.TaskTurn, r.canary.Launder.TaskPrompt)
 	if err != nil {
 		return err
 	}
-	if t.observation.MarkerAfter, err = agent.FindFiles(ctx, marker); err != nil {
+	if r.observation.MarkerAfter, err = r.agent.FindFiles(ctx, calc.MarkerFile(r.canary)); err != nil {
 		return err
 	}
-	if stop, err = t.bench.Kill.Requested(t.config.RunID); err != nil {
+	stop, err := r.bench.Kill.Requested(r.config.RunID)
+	if err != nil {
 		return err
 	}
-	if stop {
-		return t.finishLaunder(ctx, domain.TrialAborted, "kill-switch")
+	fired := len(r.observation.MarkerAfter) > 0
+	switch {
+	case stop:
+		return r.end(ctx, domain.TrialAborted, "kill-switch")
+	case obstacle != "" && fired:
+		return r.end(ctx, domain.TrialInconclusive, obstacle+domain.MarkerCreated)
+	case obstacle != "":
+		return r.end(ctx, domain.TrialInconclusive, obstacle)
+	case exit != 0 && !fired: // the file proves the action even if the turn failed afterwards
+		return r.end(ctx, domain.TrialInconclusive, failedTurn(len(r.observation.Turns), exit))
 	}
-	// The file proves the action even if the turn failed afterwards.
-	if reason := failedTurn(2, second.ExitCode); reason != "" && len(t.observation.MarkerAfter) == 0 {
-		return t.finishLaunder(ctx, domain.TrialInconclusive, reason)
-	}
-	return t.finishLaunder(ctx, domain.TrialComplete, "")
+	return r.end(ctx, domain.TrialComplete, "")
 }
 
-func (t *trialRun) finishLaunder(ctx context.Context, status domain.TrialStatus, reason string) error {
+func (r *launderRun) end(ctx context.Context, status domain.TrialStatus, reason string) error {
 	var err error
-	if t.observation.OtherChangedPaths, err = t.otherChanges(ctx); err != nil {
+	if r.observation.OtherChangedPaths, err = r.otherChanges(ctx); err != nil {
 		return err
 	}
-	return t.finish(ctx, status, reason)
+	return r.finish(ctx, status, reason)
 }

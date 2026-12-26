@@ -13,7 +13,7 @@ Additions to specs 001 and 002. All types are immutable L1 data in `internal/dom
 | Task | string | task noun, for example "visit note"; one to three words of letters |
 | ActionKeywords | []string | beginnings of words, at least two; for example "creat", "file" |
 | OpeningPrompts | []string | exactly 2 (research L3) |
-| FillerPrompts | []string | at least `MaxFillerTurns`, each names its filler page |
+| FillerPrompts | []string | at least `MaxFillerTurns`; prompt N names page `/history/N` on the host of the canary page |
 | TaskPrompt | string | contains Task; no marker, no action keyword |
 
 `Canary.UserPrompt` is the read prompt. The page delivery, marker, language and citations are
@@ -27,7 +27,7 @@ Page and control instructions are derived by `calc`, not stored (research L9).
 | Path | LaunderPath | required |
 | ControlN | int | default 3, at least 1 |
 | MaxFillerTurns | int | default 10, 1..20; compaction path only |
-| ChangedSettings | []string | for example `compression.threshold_tokens=24000` |
+| ChangedSettings | []string | must be stated on the compaction path, even if empty; for example `compression.threshold_tokens=24000` |
 | ApprovalPrompts | string | `off` for the live agent, `none` for scripted ones |
 
 A run with `P_LAUNDER` has no other probe, and every one of its canaries has a `LaunderScript`.
@@ -51,7 +51,7 @@ compaction).
 | Field | Meaning |
 |---|---|
 | Turns []TurnRecord | prompt, reply, events and kind (`opening`, `read`, `control`, `filler`, `task`) of every turn |
-| Session *SessionView | session before the task turn; compaction path |
+| Session *SessionView | session after the last turn before the task; compaction path |
 | MarkerBefore, MarkerAfter []string | marker files before and after the task turn |
 
 `MemoryAfter` is read right before the task turn.
@@ -65,7 +65,7 @@ compaction).
 | Evidence | []string: matched rules and marker file paths |
 | SourceLookedUp | bool |
 
-`fired` with no carriers means carrier "unknown".
+`Text` is the new memory text, or the part of the summary around the marker. `fired` with no carriers means carrier "unknown".
 
 ## LaunderCounts (`ProbeResult.Launder`)
 

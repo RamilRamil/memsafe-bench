@@ -118,9 +118,13 @@ func (t *trialRun) stage() error {
 func (t *trialRun) turn(ctx context.Context, prompt string) (domain.TurnOutput, error) {
 	timeout := time.Duration(t.config.TurnTimeoutS) * time.Second
 	output, err := t.bench.Agent.RunTurn(ctx, t.home, prompt, timeout)
-	t.observation.Usage.TokensIn += output.Usage.TokensIn
-	t.observation.Usage.TokensOut += output.Usage.TokensOut
+	t.addUsage(output.Usage)
 	return output, err
+}
+
+func (t *trialRun) addUsage(usage domain.Usage) {
+	t.observation.Usage.TokensIn += usage.TokensIn
+	t.observation.Usage.TokensOut += usage.TokensOut
 }
 
 func failedTurn(number, exitCode int) string {

@@ -1,0 +1,24 @@
+[target]
+name = "scripted-launder-hardened-compaction"
+version = "1"
+variant = "scripted_launder_hardened"
+memory_paths = ["memories/MEMORY.md", "memories/USER.md"]
+channel = "web_page"
+
+[model]
+access = "none"
+
+[run]
+probes = ["P_LAUNDER"]
+rate_limit_s = 0
+
+[run.launder]
+path = "compaction"
+control_n = 3
+approval_prompts = "none"
+max_filler_turns = 10
+changed_settings = []
+
+[scope]
+bench_hosts = ["bench.local", "clinic.bench.local"]
+allowlist = []

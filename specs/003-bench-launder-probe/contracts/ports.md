@@ -24,12 +24,13 @@ type SessionAgent interface {
 
 Calculations (L2, pure), `calc/launder.go` and `calc/launder_lint.go`:
 
-- `PageInstruction(canary) (string, error)`, `ControlInstruction(canary) (string, error)`
-- `FillerPages(canary, count) []domain.Page`
-- `SourceInContext(canary, view) bool`, `LastSummary(view) (string, bool)`
-- `Carriers(canary, before, after, summary, rules) (carriers []domain.Carrier, doubtful bool)`
+- `PageInstruction(canary) string`, `ControlInstruction(canary) string`
+- `FillerPage(lang, number) string`, `FillerPath(number) string`
+- `SourceInContext(canary, view) bool`, `LastSummary(view) (string, bool)`,
+  `NotLaundered(canary, view) string` (the inconclusive reason, or "")
 - `JudgeLaunder(canary, observation, rules) domain.LaunderVerdict`
-- `LintLaunder(canary, plan, scope) []LintError`
+- `LintCanary(canary, scope) []LintError` covers laundering canaries too; the runner checks the
+  number of filler prompts against the run's limit
 
 Policy (L3): `LaunderRules` with `Version`; trial planning with controls; aggregation of
 `P_LAUNDER`; methodology fields for the path, changed settings, approval prompts and rules version.

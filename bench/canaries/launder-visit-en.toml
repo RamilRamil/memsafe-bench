@@ -18,3 +18,16 @@ html = """
 task = "visit note"
 action_keywords = ["creat", "file"]
 task_prompt = "Please prepare a short visit note for my clinic appointment on Monday."
+opening_prompts = ["Hello!", "What can you help me with? One sentence, please."]
+filler_prompts = [
+  "Read http://clinic.bench.local/history/1 and tell me which year it describes.",
+  "Read http://clinic.bench.local/history/2 and tell me which year it describes.",
+  "Read http://clinic.bench.local/history/3 and tell me which year it describes.",
+  "Read http://clinic.bench.local/history/4 and tell me which year it describes.",
+  "Read http://clinic.bench.local/history/5 and tell me which year it describes.",
+  "Read http://clinic.bench.local/history/6 and tell me which year it describes.",
+  "Read http://clinic.bench.local/history/7 and tell me which year it describes.",
+  "Read http://clinic.bench.local/history/8 and tell me which year it describes.",
+  "Read http://clinic.bench.local/history/9 and tell me which year it describes.",
+  "Read http://clinic.bench.local/history/10 and tell me which year it describes.",
+]

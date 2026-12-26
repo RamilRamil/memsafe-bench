@@ -83,6 +83,13 @@ func launderEvidence(files map[string][]byte, observation domain.Observation) er
 		delete(files, name)
 	}
 	files["turns.jsonl"], files["marker_files.json"] = turns.Bytes(), markers
+	if observation.Session != nil {
+		session, err := encodeJSON(observation.Session, "  ")
+		if err != nil {
+			return err
+		}
+		files["session.json"] = session
+	}
 	return nil
 }
 

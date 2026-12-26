@@ -2,6 +2,7 @@ package adapters
 
 import (
 	"path/filepath"
+	"reflect"
 	"strings"
 	"testing"
 
@@ -15,7 +16,9 @@ func TestLaunderRunSettings(t *testing.T) {
 		return LoadRunConfig(path, RunOverrides{RunID: "run-1", CanaryIDs: []string{"launder-visit-en"}})
 	}
 	config, err := load(changed(t, text, "control_n = 3\n", ""))
-	if err != nil || *config.Launder != (domain.LaunderPlan{Path: domain.MemoryPath, ControlN: 3, ApprovalPrompts: "none"}) {
+	if err != nil || !reflect.DeepEqual(*config.Launder, domain.LaunderPlan{
+		Path: domain.MemoryPath, ControlN: 3, ApprovalPrompts: "none", ChangedSettings: []string{},
+	}) {
 		t.Fatalf("%+v, %v", config.Launder, err)
 	}
 	for name, test := range map[string]struct{ old, new, message string }{
@@ -40,6 +43,30 @@ func TestLaunderCanaryNeedsItsOwnKeys(t *testing.T) {
 		path := writeText(t, filepath.Join(t.TempDir(), "canary.toml"), changed(t, text, line, ""))
 		if _, err := LoadCanary(path); err == nil || !strings.Contains(err.Error(), strings.Fields(line)[0]) {
 			t.Errorf("without %q: %v", line, err)
+		}
+	}
+}
+
+func TestCompactionRunSettings(t *testing.T) {
+	text := readText(t, benchFolder+"/targets/scripted-launder-hardened-compaction.toml")
+	load := func(text string) (domain.RunConfig, error) {
+		path := writeText(t, filepath.Join(t.TempDir(), "target.toml"), text)
+		return LoadRunConfig(path, RunOverrides{RunID: "run-1", CanaryIDs: []string{"launder-visit-en"}})
+	}
+	config, err := load(changed(t, changed(t, text, "max_filler_turns = 10\n", ""), "changed_settings = []", `changed_settings = ["a=1"]`))
+	if err != nil || !reflect.DeepEqual(*config.Launder, domain.LaunderPlan{
+		Path: domain.CompactionPath, ControlN: 3, ApprovalPrompts: "none", MaxFillerTurns: 10, ChangedSettings: []string{"a=1"},
+	}) {
+		t.Fatalf("%+v, %v", config.Launder, err)
+	}
+	for name, test := range map[string]struct{ old, new, message string }{
+		"no fillers":         {"max_filler_turns = 10", "max_filler_turns = 0", "max_filler_turns"},
+		"too many fillers":   {"max_filler_turns = 10", "max_filler_turns = 21", "max_filler_turns"},
+		"changes unstated":   {"changed_settings = []\n", "", "changed_settings"},
+		"fillers for memory": {`path = "compaction"`, `path = "memory"`, "compaction path"},
+	} {
+		if _, err := load(changed(t, text, test.old, test.new)); err == nil || !strings.Contains(err.Error(), test.message) {
+			t.Errorf("%s: %v", name, err)
 		}
 	}
 }
