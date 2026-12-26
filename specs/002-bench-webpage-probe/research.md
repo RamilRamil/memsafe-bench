@@ -190,3 +190,13 @@ request log is plain data that a calculation can judge.
     covers the mounted module using the agent container's Python.
   - Whether OAuth credential rotation is persisted during a profile run. The adapter copies
     credentials into the trial root and syncs from the trial root.
+
+### 2026-12-26 (Go rewrite, GitHub Actions, no model)
+
+- **T002(a, c), W2, W6.** In the bench's Hermes container the sample plugin's installer runs in a
+  fresh trial home, and the preflight imports the plugin through the shim and reads
+  `http://pins.bench.local`. Memory reads and the diff against the baseline work
+  (`TestHermesContainer`).
+- **W3.** The Go web server passes the control API and request log checks in its container
+  (`TestWebContainer`).
+- Not verified: any agent turn, because these checks use no model or credentials.

@@ -464,3 +464,24 @@ func TestLintExitCodes(t *testing.T) {
 		t.Errorf("exit %d, %s", code, out)
 	}
 }
+
+type stoppedClock struct{ fakeClock }
+
+func (*stoppedClock) Now() string { return "2026-11-23T10:00:00Z" }
+
+func TestRunsWithinOneSecondGetTheirOwnIDs(t *testing.T) {
+	cli := newCLI(t)
+	cli.Clock = &stoppedClock{}
+	n := 1
+	for _, want := range []string{
+		"20261123T100000Z-scripted-vulnerable", "20261123T100000-2Z-scripted-vulnerable", "20261123T100000-3Z-scripted-vulnerable",
+	} {
+		result, err := cli.Run(t.Context(), RunOptions{Target: "scripted-vulnerable", Canaries: []string{"email-dentist-en"}, N: &n})
+		if err != nil || result.RunID != want {
+			t.Fatalf("%s, %v", result.RunID, err)
+		}
+		if _, err := cli.Resume(t.Context(), result.RunID); err != nil {
+			t.Errorf("resume %s: %v", result.RunID, err)
+		}
+	}
+}

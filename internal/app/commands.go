@@ -351,6 +351,16 @@ type RunOptions struct {
 	Allow      []string
 }
 
+// unusedRunID numbers the runs that one target starts within the same second. The target's lock
+// must be held.
+func (c *Commands) unusedRunID(stamp, target string) string {
+	id := stamp + "Z-" + target
+	for number := 2; isFolder(filepath.Join(c.Runs, id)); number++ {
+		id = fmt.Sprintf("%s-%dZ-%s", stamp, number, target)
+	}
+	return id
+}
+
 func (c *Commands) Run(ctx context.Context, options RunOptions) (domain.RunResult, error) {
 	var none domain.RunResult
 	over := adapters.RunOverrides{
@@ -419,6 +429,7 @@ func (c *Commands) Run(ctx context.Context, options RunOptions) (domain.RunResul
 		return none, err
 	}
 	defer lock.Close()
+	config.RunID = c.unusedRunID(stamp, options.Target)
 	bench, snapshot, err := c.buildBench(ctx, config, canaries)
 	if err != nil {
 		return none, err
