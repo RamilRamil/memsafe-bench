@@ -67,11 +67,11 @@ one is inconclusive, in EN and RU.
 
 ## Phase 5: Live agent
 
-- [ ] T021 `find` and `remove` in `internal/adapters/home_files.go` and `cmd/benchagent/main.go`, limited to marker file names, with tests
-- [ ] T022 Hermes as `LaunderAgent` and `SessionAgent` in `internal/adapters/hermes_session.go`: `--resume`, session export, marker files; tests with a fake command runner
-- [ ] T023 "Source looked up" from the task turn's events (research L6) on both paths
-- [ ] T024 Golden home `bench/hermes/homes/compaction` and targets `hermes-launder-memory`, `hermes-launder-compaction`; test that the home differs only in `compression`
-- [ ] T025 Stand-in model integration test of research L1, L2, L4 and L7 in `internal/adapters/integration_test.go`, run by `docker-bench`
+- [x] T021 `find` and `remove` in `internal/adapters/home_files.go` and `cmd/benchagent/main.go`, limited to marker file names, with tests
+- [x] T022 Hermes as `LaunderAgent` and `SessionAgent` in `internal/adapters/hermes_session.go`: `--resume`, session export, marker files; tests with a fake command runner
+- [x] T023 "Source looked up" from the task turn's events (research L6) on both paths
+- [x] T024 Golden home `bench/hermes/homes/compaction` and targets `hermes-launder-memory`, `hermes-launder-compaction`; test that the home differs only in `compression`
+- [x] T025 Stand-in model integration test of research L1, L2, L4 and L7 in `internal/app/integration_test.go` with the model in `bench/standin`, run by `docker-bench` on both paths
 - [ ] T026 Practice run on each path with the operator present; record window, filler turns and outcomes in `research.md` (SC-002, SC-004)
 
 ## Phase 6: Polish

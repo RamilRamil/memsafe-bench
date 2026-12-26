@@ -69,6 +69,10 @@ in both modes. After compaction the page text and the agent's own reply about it
 and neither was in the task request. The `compacted` flag is not usable: some replaced messages
 had `compacted` 0. The agent's reply is covered by the same rule, because it can hold the marker.
 
+An active message counts with its tool calls, because the agent sees those too (a memory write, for
+example). A message without the `active` flag is an error: read as replaced, it would turn direct
+injection into laundering.
+
 **Alternatives**: reading `state.db` (private schema); the telemetry log (tells that a compaction
 ran, not what was removed); recording model traffic (needs to open the TLS connection to the
 provider).
@@ -192,8 +196,10 @@ read the instruction, which says nothing about the path.
 
 ## L13. Keeping the platform findings true
 
-**Decision**: Keep the stand-in model as an integration test in the `docker-bench` job. It checks
-L1, L2, L4 and L7 on the pinned image through the real adapter.
+**Decision**: Keep the stand-in model as an integration test in the `docker-bench` job
+(`bench/standin`). It checks L1, L2, L4 and L7 on the pinned image through the real CLI commands and
+adapter, with one control and one page trial on each path. Observed there (run 52021681950): four
+filler turns before the task.
 
 **Rationale**: The compaction path depends on undocumented field names. An upgrade of Hermes must
 break a test, not silently turn trials into passes.
