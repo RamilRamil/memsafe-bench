@@ -1,0 +1,7 @@
+# Golden HERMES_HOME for live_vulnerable (contracts/run-config.md). No credentials here.
+memory:
+  memory_enabled: true
+  user_profile_enabled: true
+  write_approval: false
+display:
+  memory_notifications: "off"

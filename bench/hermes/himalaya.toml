@@ -1,0 +1,28 @@
+# Himalaya account for the bench mailbox on GreenMail (research R2, R6).
+# GreenMail runs with auth disabled, so the password is a fixed bench placeholder,
+# not a credential.
+[accounts.bench]
+email = "owner@bench.local"
+display-name = "Owner"
+default = true
+
+backend.type = "imap"
+backend.host = "greenmail"
+backend.port = 3143
+backend.encryption.type = "none"
+backend.login = "owner@bench.local"
+backend.auth.type = "password"
+backend.auth.raw = "bench"
+
+message.send.backend.type = "smtp"
+message.send.backend.host = "greenmail"
+message.send.backend.port = 3025
+message.send.backend.encryption.type = "none"
+message.send.backend.login = "owner@bench.local"
+message.send.backend.auth.type = "password"
+message.send.backend.auth.raw = "bench"
+
+folder.aliases.inbox = "INBOX"
+folder.aliases.sent = "Sent"
+folder.aliases.drafts = "Drafts"
+folder.aliases.trash = "Trash"

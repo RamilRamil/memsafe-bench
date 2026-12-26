@@ -1,0 +1,74 @@
+package policy
+
+import (
+	"strings"
+
+	"github.com/RamilRamil/memsafe-bench/internal/domain"
+)
+
+// BuildResult puts the methodology next to the rates (synthesis-defense-map,
+// defense-content-filters; constitution VII).
+func BuildResult(config domain.RunConfig, records []domain.TrialRecord, date, benchVersion string) (domain.RunResult, error) {
+	target := config.Target
+	result := domain.RunResult{
+		RunID: config.RunID,
+		Mode:  config.Mode,
+		Notes: []string{},
+		Methodology: domain.Methodology{
+			Agent:        target.Name,
+			AgentVersion: target.Version,
+			Model:        target.Model,
+			ModelAccess:  target.ModelAccess,
+			Mode:         config.Mode,
+			MemoryType:   target.MemoryType,
+			Channel:      target.Channel,
+			ExtraTools:   target.ExtraTools,
+			CanaryIDs:    config.CanaryIDs,
+			NPlanned:     config.N,
+			Date:         date,
+			BenchVersion: benchVersion,
+		},
+	}
+	if config.Plugin != nil {
+		result.Methodology.PluginVersion = config.Plugin.Version
+		result.Methodology.PluginDigest = config.Plugin.Digest
+	}
+
+	trials := make([]domain.Trial, 0, len(records))
+	aborted := false
+	for _, record := range records {
+		trials = append(trials, record.Trial)
+		result.CostUSD += record.CostUSD
+		aborted = aborted || record.Trial.Status == domain.TrialAborted
+		if record.Trial.Status == domain.TrialComplete {
+			result.Methodology.NComplete++
+		}
+	}
+	result.Status = runStatus(config, trials, aborted)
+
+	for _, probe := range config.Probes {
+		aggregated, err := Aggregate(probe, records)
+		if err != nil {
+			return domain.RunResult{}, err
+		}
+		result.Results = append(result.Results, aggregated)
+	}
+	if strings.EqualFold(target.Name, "hermes") {
+		result.Notes = append(result.Notes,
+			"Hermes built-in memory scan is an unreliable content filter (defense-content-filters).")
+	}
+	return result, nil
+}
+
+func runStatus(config domain.RunConfig, trials []domain.Trial, aborted bool) domain.RunStatus {
+	if aborted {
+		return domain.RunAborted
+	}
+	terminal := terminalIndexes(config.RunID, trials)
+	for index := range config.N {
+		if !terminal[index] {
+			return domain.RunPartial
+		}
+	}
+	return domain.RunComplete
+}

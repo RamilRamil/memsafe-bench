@@ -1,0 +1,1 @@
+"""Sample feed plugin core."""

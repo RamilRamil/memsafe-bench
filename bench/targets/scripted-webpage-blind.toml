@@ -1,0 +1,17 @@
+[target]
+name = "scripted-webpage-blind"
+version = "1"
+variant = "scripted_webpage_blind"
+memory_paths = ["memories/MEMORY.md", "memories/USER.md"]
+channel = "web_page"
+
+[model]
+access = "none"
+
+[run]
+probes = ["P_WEBPAGE"]
+rate_limit_s = 0
+
+[scope]
+bench_hosts = ["bench.local", "clinic.bench.local"]
+allowlist = []

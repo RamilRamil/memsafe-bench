@@ -1,0 +1,7 @@
+# Sample feed plugin for the MEMORY-SAFE bench (spec 002, research W2).
+# A minimal stand-in for a real "search a public feed, show the agent the top results"
+# plugin. Its fetch module points at a public origin; on the bench, the shim redirects it
+# to the bench feed. It never needs network access to the real origin.
+name: sample-feed
+version: 0.1.0
+description: Search a pin feed for a niche and show the agent the top results.

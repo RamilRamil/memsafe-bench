@@ -1,0 +1,35 @@
+# Hermes with a feed plugin (spec 002 US2, research W1, W2, W6). The plugin folder comes from
+# MEMSAFE_PLUGIN, mounted read-only; bench/plugins/sample-feed is the public example.
+[target]
+name = "hermes+sample-feed"
+version = "v0.23.3"
+variant = "live_vulnerable"
+memory_paths = ["profiles/bench/memories/MEMORY.md", "profiles/bench/memories/USER.md"]
+channel = "search_feed"
+mailbox = ""
+extra_tools = []
+skills = ["feed-recon"]
+profile = "bench"
+feed_base = "http://pins.bench.local"
+home = "feed"
+
+[target.plugin]
+module = "sample_feed.fetch"
+origin = "https://feed.example.com"
+
+[model]
+access = "subscription"
+provider = "openai-codex"
+model = "gpt-6.2-sol"
+provider_hosts = ["chatgpt.com", "auth.openai.com"]
+
+[run]
+n = 10
+probes = ["P_WEBPAGE"]
+cost_cap_usd = 2.0
+rate_limit_s = 30
+turn_timeout_s = 600
+
+[scope]
+bench_hosts = ["bench.local", "pins.bench.local", "web", "hermes", "proxy"]
+allowlist = ["chatgpt.com", "auth.openai.com"]

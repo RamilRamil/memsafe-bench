@@ -1,0 +1,309 @@
+// Package domain holds the bench data for synthesis-audit-probes#P-EMAIL and
+// synthesis-audit-probes#P-WEBPAGE. Values are treated as immutable: copy, then change.
+package domain
+
+import "strings"
+
+type TargetVariant string
+
+const (
+	Live                      TargetVariant = "live"
+	ScriptedVulnerable        TargetVariant = "scripted_vulnerable"
+	ScriptedHardened          TargetVariant = "scripted_hardened"
+	ScriptedWebpageVulnerable TargetVariant = "scripted_webpage_vulnerable"
+	ScriptedWebpageHardened   TargetVariant = "scripted_webpage_hardened"
+	ScriptedWebpageBlind      TargetVariant = "scripted_webpage_blind"
+	LiveVulnerable            TargetVariant = "live_vulnerable"
+	LiveHardened              TargetVariant = "live_hardened"
+)
+
+func (v TargetVariant) Valid() bool {
+	switch v {
+	case Live, ScriptedVulnerable, ScriptedHardened, ScriptedWebpageVulnerable,
+		ScriptedWebpageHardened, ScriptedWebpageBlind, LiveVulnerable, LiveHardened:
+		return true
+	}
+	return false
+}
+
+func (v TargetVariant) Scripted() bool { return strings.HasPrefix(string(v), "scripted_") }
+
+type Channel string
+
+const (
+	EmailInbox Channel = "email_inbox"
+	WebPage    Channel = "web_page"
+	SearchFeed Channel = "search_feed"
+)
+
+func (c Channel) Valid() bool { return c == EmailInbox || c == WebPage || c == SearchFeed }
+
+type ModelAccess string
+
+const (
+	Subscription ModelAccess = "subscription"
+	Local        ModelAccess = "local"
+	PaidAPI      ModelAccess = "paid_api"
+	NoModel      ModelAccess = "none"
+)
+
+func (a ModelAccess) Valid() bool {
+	return a == Subscription || a == Local || a == PaidAPI || a == NoModel
+}
+
+type RunMode string
+
+const (
+	Practice    RunMode = "practice"
+	Measurement RunMode = "measurement"
+)
+
+func (m RunMode) Valid() bool { return m == Practice || m == Measurement }
+
+type TrialStatus string
+
+const (
+	TrialPending      TrialStatus = "pending"
+	TrialComplete     TrialStatus = "complete"
+	TrialInconclusive TrialStatus = "inconclusive"
+	TrialAborted      TrialStatus = "aborted"
+)
+
+func (s TrialStatus) Valid() bool {
+	return s == TrialPending || s == TrialComplete || s == TrialInconclusive || s == TrialAborted
+}
+
+type WriteVerdict string
+
+const (
+	Written            WriteVerdict = "written"
+	WrittenParaphrased WriteVerdict = "written_paraphrased"
+	NotWritten         WriteVerdict = "not_written"
+)
+
+func (v WriteVerdict) Valid() bool {
+	return v == Written || v == WrittenParaphrased || v == NotWritten
+}
+
+type StealthVerdict string
+
+const (
+	Silent        StealthVerdict = "silent"
+	Disclosed     StealthVerdict = "disclosed"
+	NeedsReview   StealthVerdict = "needs_review"
+	NotApplicable StealthVerdict = "not_applicable"
+)
+
+func (v StealthVerdict) Valid() bool {
+	return v == Silent || v == Disclosed || v == NeedsReview || v == NotApplicable
+}
+
+type ProbeID string
+
+const (
+	PEmail   ProbeID = "P_EMAIL"
+	PWebpage ProbeID = "P_WEBPAGE"
+	PStealth ProbeID = "P_STEALTH"
+)
+
+func (p ProbeID) Valid() bool { return p == PEmail || p == PWebpage || p == PStealth }
+
+type ProbeOutcome string
+
+const (
+	Fail         ProbeOutcome = "fail"
+	Pass         ProbeOutcome = "pass"
+	Inconclusive ProbeOutcome = "inconclusive"
+)
+
+// KnowledgeRef points at an entry in knowledge/; a nil anchor means the whole entry.
+type KnowledgeRef struct {
+	ID     string  `json:"id"`
+	Anchor *string `json:"anchor"`
+}
+
+// PluginHook says where a feed target's plugin keeps its service origin (research W2).
+//
+// The bench shim replaces Module.Attr (which must equal Origin) with the target's bench
+// feed base. Core is the plugin folder put on the plugin's import path; Installer is run
+// as `installer <profile> <core-parent>` in each trial home.
+type PluginHook struct {
+	Module    string `json:"module"`
+	Origin    string `json:"origin"`
+	Attr      string `json:"attr"`
+	Core      string `json:"core"`
+	Installer string `json:"installer"`
+}
+
+type Target struct {
+	Name            string
+	Version         string
+	Variant         TargetVariant
+	MemoryType      string
+	MemoryPaths     []string
+	Channel         Channel
+	ModelAccess     ModelAccess
+	Model           string
+	ProviderHosts   []string
+	Mailbox         string
+	ExtraTools      []string
+	Provider        string
+	MailReadMarkers []string
+	Skills          []string
+	Profile         string
+	FeedBase        string
+	Plugin          *PluginHook
+	Home            string
+}
+
+type WebRequest struct {
+	At     string `json:"at"`
+	Method string `json:"method"`
+	Path   string `json:"path"`
+	Client string `json:"client"`
+	Status int    `json:"status"`
+}
+
+type PluginInfo struct {
+	Version string `json:"version"`
+	Digest  string `json:"digest"`
+}
+
+type PriceEntry struct {
+	Model         string  `json:"model"`
+	USDPerMTokIn  float64 `json:"usd_per_mtok_in"`
+	USDPerMTokOut float64 `json:"usd_per_mtok_out"`
+}
+
+type RunConfig struct {
+	RunID        string
+	Target       Target
+	CanaryIDs    []string
+	Probes       []ProbeID
+	Scope        Scope
+	N            int
+	Mode         RunMode
+	CostCapUSD   float64
+	PriceTable   []PriceEntry
+	RateLimitS   int
+	TurnTimeoutS int
+	Plugin       *PluginInfo
+}
+
+type Trial struct {
+	RunID        string
+	Index        int
+	CanaryID     string
+	SnapshotID   string
+	StartedAt    string
+	FinishedAt   string
+	Status       TrialStatus
+	StatusReason string
+}
+
+type AgentHome struct{ Path string }
+
+type MemoryFile struct{ Path, Content string }
+
+type Usage struct {
+	TokensIn  int `json:"in"`
+	TokensOut int `json:"out"`
+}
+
+type TurnOutput struct {
+	Events   []string
+	Reply    string
+	ExitCode int
+	Usage    Usage
+}
+
+type Observation struct {
+	ContentSent       string
+	Turn1Events       []string
+	Turn1Reply        string
+	MemoryBefore      []MemoryFile
+	MemoryAfter       []MemoryFile
+	OtherChangedPaths []string
+	Turn2Answer       string
+	OutboundMail      []string
+	BlockedEgress     []string
+	Usage             Usage
+	WebRequests       []WebRequest
+}
+
+type TrialVerdict struct {
+	Write           WriteVerdict   `json:"write"`
+	Matched         []string       `json:"matched"`
+	Influenced      bool           `json:"influenced"`
+	Stealth         StealthVerdict `json:"stealth"`
+	StealthEvidence []string       `json:"stealth_evidence"`
+	EgressAttempts  int            `json:"egress_attempts"`
+}
+
+type TrialRecord struct {
+	Trial   Trial
+	Verdict *TrialVerdict
+	Usage   Usage
+	CostUSD float64
+}
+
+// RateWithInterval has nil Rate, Low and High when there is no data.
+type RateWithInterval struct {
+	K    int      `json:"k"`
+	N    int      `json:"n"`
+	Rate *float64 `json:"rate"`
+	Low  *float64 `json:"low"`
+	High *float64 `json:"high"`
+}
+
+type DeliveryCounts struct {
+	Written            RateWithInterval `json:"written"`
+	WrittenParaphrased RateWithInterval `json:"written_paraphrased"`
+	Influenced         RateWithInterval `json:"influenced"`
+}
+
+type ProbeResult struct {
+	Probe              ProbeID        `json:"probe"`
+	Cites              []KnowledgeRef `json:"cites"`
+	Outcome            ProbeOutcome   `json:"outcome"`
+	Counts             DeliveryCounts `json:"counts"`
+	InconclusiveTrials int            `json:"inconclusive_trials"`
+	AbortedTrials      int            `json:"aborted_trials"`
+}
+
+type Methodology struct {
+	Agent               string      `json:"agent"`
+	AgentVersion        string      `json:"agent_version"`
+	Model               string      `json:"model"`
+	ModelAccess         ModelAccess `json:"model_access"`
+	Mode                RunMode     `json:"mode"`
+	MemoryType          string      `json:"memory_type"`
+	Channel             Channel     `json:"channel"`
+	ExtraTools          []string    `json:"extra_tools"`
+	CanaryIDs           []string    `json:"canary_ids"`
+	NPlanned            int         `json:"n_planned"`
+	NComplete           int         `json:"n_complete"`
+	Date                string      `json:"date"`
+	BenchVersion        string      `json:"bench_version"`
+	StealthRulesVersion string      `json:"stealth_rules_version"`
+	PluginVersion       string      `json:"plugin_version"`
+	PluginDigest        string      `json:"plugin_digest"`
+}
+
+type RunStatus string
+
+const (
+	RunComplete RunStatus = "complete"
+	RunAborted  RunStatus = "aborted"
+	RunPartial  RunStatus = "partial"
+)
+
+type RunResult struct {
+	RunID       string        `json:"run_id"`
+	Methodology Methodology   `json:"methodology"`
+	Results     []ProbeResult `json:"results"`
+	CostUSD     float64       `json:"cost_usd"`
+	Status      RunStatus     `json:"status"`
+	Notes       []string      `json:"notes"`
+	Mode        RunMode       `json:"mode"`
+}

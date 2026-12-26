@@ -1,0 +1,50 @@
+// Package ports is the abstraction barrier for bench actions.
+package ports
+
+import (
+	"context"
+	"time"
+
+	"github.com/RamilRamil/memsafe-bench/internal/domain"
+)
+
+type MailServer interface {
+	Reset(mailbox string) error
+	Deliver(rawMessage, recipient string) error
+	Outbound() ([]string, error)
+}
+
+type WebServer interface {
+	Reset() error
+	Stage(content domain.StagedContent) error
+	Requests() ([]domain.WebRequest, error)
+}
+
+type TargetAgent interface {
+	Prepare(ctx context.Context, snapshotID string) (domain.AgentHome, error)
+	RunTurn(ctx context.Context, home domain.AgentHome, prompt string, timeout time.Duration) (domain.TurnOutput, error)
+	ReadMemory(ctx context.Context, home domain.AgentHome) ([]domain.MemoryFile, error)
+	ChangedPaths(ctx context.Context, home domain.AgentHome) ([]string, error)
+	// EgressBlocked lists the hosts the proxy refused since the last call.
+	EgressBlocked(ctx context.Context) ([]string, error)
+}
+
+type RunStore interface {
+	Create(config domain.RunConfig) error
+	// AppendTrial records a terminal trial; observation and verdict may be nil unless it
+	// is complete.
+	AppendTrial(trial domain.Trial, observation *domain.Observation, verdict *domain.TrialVerdict) error
+	Load(runID string) (domain.RunConfig, []domain.TrialRecord, error)
+	WriteResult(result domain.RunResult) error
+	Purge(runID string) error
+}
+
+type Clock interface {
+	Now() string
+	Sleep(ctx context.Context, duration time.Duration) error
+}
+
+type KillSwitch interface {
+	Requested(runID string) (bool, error)
+	Request(runID string) error
+}

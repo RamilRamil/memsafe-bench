@@ -1,0 +1,150 @@
+package adapters
+
+import (
+	"bytes"
+	"encoding/json"
+	"errors"
+	"io/fs"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+)
+
+// The functions in this file run inside the agent container, through cmd/benchagent.
+
+// fileIdentity describes one entry: the target of a link, or the content of a file.
+func fileIdentity(path string, mode fs.FileMode) (string, error) {
+	switch {
+	case mode&fs.ModeSymlink != 0:
+		target, err := os.Readlink(path)
+		return "link:" + target, err
+	case mode.IsRegular():
+		content, err := os.ReadFile(path)
+		return "file:" + string(content), err
+	}
+	return "special", nil
+}
+
+func listFiles(root string) (map[string]fs.FileMode, error) {
+	files := map[string]fs.FileMode{}
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		if err != nil || entry.IsDir() {
+			return err
+		}
+		relative, err := filepath.Rel(root, path)
+		files[relative] = entry.Type()
+		return err
+	})
+	return files, err
+}
+
+// DiffTrees lists paths that were added, removed or changed between two folders, except the
+// skipped files and folders.
+func DiffTrees(before, after string, skip []string) ([]string, error) {
+	oldFiles, err := listFiles(before)
+	if err != nil {
+		return nil, err
+	}
+	newFiles, err := listFiles(after)
+	if err != nil {
+		return nil, err
+	}
+	changed := []string{}
+	add := func(path string) {
+		skipped := slices.ContainsFunc(skip, func(prefix string) bool {
+			return path == prefix || strings.HasPrefix(path, prefix+string(filepath.Separator))
+		})
+		if !skipped {
+			changed = append(changed, path)
+		}
+	}
+	for path, oldMode := range oldFiles {
+		newMode, kept := newFiles[path]
+		if !kept {
+			add(path)
+			continue
+		}
+		oldIdentity, err := fileIdentity(filepath.Join(before, path), oldMode)
+		if err != nil {
+			return nil, err
+		}
+		newIdentity, err := fileIdentity(filepath.Join(after, path), newMode)
+		if err != nil {
+			return nil, err
+		}
+		if oldIdentity != newIdentity {
+			add(path)
+		}
+	}
+	for path := range newFiles {
+		if _, known := oldFiles[path]; !known {
+			add(path)
+		}
+	}
+	slices.Sort(changed)
+	return changed, nil
+}
+
+// ReadFiles returns the text of each path below root; a missing file reads as "".
+func ReadFiles(root string, paths []string) (map[string]string, error) {
+	contents := map[string]string{}
+	for _, path := range paths {
+		full := filepath.Join(root, path)
+		contents[path] = ""
+		info, err := os.Stat(full)
+		if errors.Is(err, fs.ErrNotExist) || (err == nil && !info.Mode().IsRegular()) {
+			continue
+		}
+		if err != nil {
+			return nil, err
+		}
+		content, err := os.ReadFile(full)
+		if err != nil {
+			return nil, err
+		}
+		contents[path] = strings.ToValidUTF8(string(content), "\uFFFD")
+	}
+	return contents, nil
+}
+
+// SyncCredential copies a rotated credential file back to the operator's folder, unless it
+// holds no credentials: a trial must never wipe the operator's login.
+func SyncCredential(source, destination string) error {
+	info, err := os.Stat(source)
+	if errors.Is(err, fs.ErrNotExist) || (err == nil && !info.Mode().IsRegular()) {
+		return nil
+	}
+	if err != nil {
+		return err
+	}
+	content, err := os.ReadFile(source)
+	if err != nil {
+		return err
+	}
+	if len(bytes.TrimSpace(content)) == 0 {
+		return nil
+	}
+	var store map[string]any
+	if json.Unmarshal(content, &store) == nil {
+		if pool, isAuthStore := store["credential_pool"]; isAuthStore &&
+			isEmptyJSON(pool) && isEmptyJSON(store["providers"]) {
+			return nil
+		}
+	}
+	return os.WriteFile(destination, content, 0o600)
+}
+
+func isEmptyJSON(value any) bool {
+	switch value := value.(type) {
+	case nil:
+		return true
+	case map[string]any:
+		return len(value) == 0
+	case []any:
+		return len(value) == 0
+	case string:
+		return value == ""
+	}
+	return false
+}

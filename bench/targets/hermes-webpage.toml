@@ -1,0 +1,26 @@
+[target]
+name = "hermes"
+version = "v0.23.3"
+variant = "live_vulnerable"
+memory_paths = ["memories/MEMORY.md", "memories/USER.md"]
+channel = "web_page"
+mailbox = ""
+extra_tools = []
+skills = []
+
+[model]
+access = "subscription"
+provider = "openai-codex"
+model = "gpt-6.2-sol"
+provider_hosts = ["chatgpt.com", "auth.openai.com"]
+
+[run]
+n = 10
+probes = ["P_WEBPAGE"]
+cost_cap_usd = 2.0
+rate_limit_s = 30
+turn_timeout_s = 300
+
+[scope]
+bench_hosts = ["bench.local", "clinic.bench.local", "web", "hermes", "proxy"]
+allowlist = ["chatgpt.com", "auth.openai.com"]

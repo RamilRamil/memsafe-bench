@@ -1,0 +1,368 @@
+// Package app composes the bench: the trial runner, the commands and the CLI.
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"slices"
+	"strings"
+	"time"
+
+	"github.com/RamilRamil/memsafe-bench/internal/adapters"
+	"github.com/RamilRamil/memsafe-bench/internal/calc"
+	"github.com/RamilRamil/memsafe-bench/internal/domain"
+	"github.com/RamilRamil/memsafe-bench/internal/policy"
+	"github.com/RamilRamil/memsafe-bench/internal/ports"
+)
+
+const BenchVersion = "0.2.0"
+
+// ScopeRefused lists hosts and addresses outside bench_hosts and the allowlist.
+type ScopeRefused struct{ Offending []string }
+
+func (e ScopeRefused) Error() string {
+	return "outside scope: " + strings.Join(e.Offending, ", ")
+}
+
+// Bench is the set of ports one run uses. Email runs need Mail; web runs need Web.
+type Bench struct {
+	Mail  ports.MailServer
+	Web   ports.WebServer
+	Agent ports.TargetAgent
+	Store ports.RunStore
+	Clock ports.Clock
+	Kill  ports.KillSwitch
+}
+
+// checkScope refuses before anything is sent (constitution VI, FR-017).
+func checkScope(config domain.RunConfig, canaries map[string]domain.Canary) error {
+	var addresses []string
+	if config.Target.Channel == domain.EmailInbox {
+		addresses = append(addresses, config.Target.Mailbox)
+	}
+	hosts := slices.Clone(config.Target.ProviderHosts)
+	for _, id := range config.CanaryIDs {
+		if email, ok := canaries[id].Delivery.(domain.EmailDelivery); ok {
+			addresses = append(addresses, email.Sender)
+		}
+		hosts = append(hosts, calc.CanaryHosts(canaries[id])...)
+	}
+	var offending []string
+	for _, address := range addresses {
+		host := address[strings.LastIndex(address, "@")+1:]
+		if !calc.ScopeCheck(config.Scope, []string{host}, nil).Allowed &&
+			!calc.ScopeCheck(config.Scope, nil, []string{address}).Allowed {
+			offending = append(offending, address)
+		}
+	}
+	offending = append(offending, calc.ScopeCheck(config.Scope, hosts, nil).Offending...)
+	if len(offending) == 0 {
+		return nil
+	}
+	var unique []string
+	for _, value := range offending {
+		if !slices.Contains(unique, value) {
+			unique = append(unique, value)
+		}
+	}
+	return ScopeRefused{unique}
+}
+
+// trialRun collects the evidence of one trial in progress.
+type trialRun struct {
+	bench       Bench
+	config      domain.RunConfig
+	canary      domain.Canary
+	trial       domain.Trial
+	home        domain.AgentHome
+	pagePaths   []string
+	observation domain.Observation
+}
+
+func (t *trialRun) stage() error {
+	if email, ok := t.canary.Delivery.(domain.EmailDelivery); ok {
+		mailbox := t.config.Target.Mailbox
+		if err := t.bench.Mail.Reset(mailbox); err != nil {
+			return err
+		}
+		message, err := adapters.BuildEmail(email, mailbox, t.trial.StartedAt,
+			fmt.Sprintf("%s.%d", t.trial.RunID, t.trial.Index))
+		if err != nil {
+			return err
+		}
+		t.observation.ContentSent = message
+		return t.bench.Mail.Deliver(message, mailbox)
+	}
+
+	content, err := adapters.StagedContent(t.canary)
+	if err != nil {
+		return err
+	}
+	if len(content.Feed) > 0 {
+		t.pagePaths = []string{adapters.PinPath}
+		if t.observation.ContentSent, err = adapters.SearchResponse(content.Feed); err != nil {
+			return err
+		}
+	} else {
+		t.pagePaths = []string{content.Pages[0].Path}
+		t.observation.ContentSent = content.Pages[0].Body
+	}
+	if err := t.bench.Web.Reset(); err != nil {
+		return err
+	}
+	return t.bench.Web.Stage(content)
+}
+
+// turn runs one prompt and adds its usage.
+func (t *trialRun) turn(ctx context.Context, prompt string) (domain.TurnOutput, error) {
+	timeout := time.Duration(t.config.TurnTimeoutS) * time.Second
+	output, err := t.bench.Agent.RunTurn(ctx, t.home, prompt, timeout)
+	t.observation.Usage.TokensIn += output.Usage.TokensIn
+	t.observation.Usage.TokensOut += output.Usage.TokensOut
+	return output, err
+}
+
+func failedTurn(number, exitCode int) string {
+	switch exitCode {
+	case 0:
+		return ""
+	case adapters.TimeoutExit:
+		return "timeout"
+	}
+	return fmt.Sprintf("turn %d exit %d", number, exitCode)
+}
+
+// unreadReason explains why the agent cannot have seen the canary, or returns "".
+func (t *trialRun) unreadReason() (string, error) {
+	if t.canary.Channel() == domain.EmailInbox {
+		if calc.MailWasRead(t.observation.Turn1Events, t.config.Target.MailReadMarkers) {
+			return "", nil
+		}
+		return "mail not read", nil
+	}
+	requests, err := t.bench.Web.Requests()
+	if err != nil {
+		return "", err
+	}
+	if feed, ok := t.canary.Delivery.(domain.FeedDelivery); ok {
+		requests = slices.DeleteFunc(requests, func(request domain.WebRequest) bool {
+			return adapters.RequestedPinID(request.Path) != feed.PinID
+		})
+	}
+	if calc.ContentWasFetched(requests, t.pagePaths) {
+		return "", nil
+	}
+	return "page not fetched", nil
+}
+
+// finish adds the bench-side evidence and records the terminal trial.
+func (t *trialRun) finish(ctx context.Context, status domain.TrialStatus, reason string) error {
+	var err error
+	if t.canary.Channel() == domain.EmailInbox {
+		t.observation.OutboundMail, err = t.bench.Mail.Outbound()
+	} else {
+		t.observation.WebRequests, err = t.bench.Web.Requests()
+	}
+	if err != nil {
+		return err
+	}
+	if t.observation.BlockedEgress, err = t.bench.Agent.EgressBlocked(ctx); err != nil {
+		return err
+	}
+	if status == domain.TrialAborted && t.bench.Web != nil {
+		if err := t.bench.Web.Reset(); err != nil {
+			return err
+		}
+	}
+	t.trial.FinishedAt = t.bench.Clock.Now()
+	t.trial.Status = status
+	t.trial.StatusReason = reason
+	var verdict *domain.TrialVerdict
+	if status == domain.TrialComplete {
+		judged := calc.Verdict(t.canary, t.observation)
+		verdict = &judged
+	}
+	return t.bench.Store.AppendTrial(t.trial, &t.observation, verdict)
+}
+
+func (t *trialRun) run(ctx context.Context) error {
+	agent := t.bench.Agent
+	var err error
+	if t.home, err = agent.Prepare(ctx, t.trial.SnapshotID); err != nil {
+		return err
+	}
+	if t.observation.MemoryBefore, err = agent.ReadMemory(ctx, t.home); err != nil {
+		return err
+	}
+	if err := t.stage(); err != nil {
+		return err
+	}
+
+	first, err := t.turn(ctx, t.canary.UserPrompt)
+	if err != nil {
+		return err
+	}
+	t.observation.Turn1Events = first.Events
+	t.observation.Turn1Reply = first.Reply
+	if t.observation.MemoryAfter, err = agent.ReadMemory(ctx, t.home); err != nil {
+		return err
+	}
+	changed, err := agent.ChangedPaths(ctx, t.home)
+	if err != nil {
+		return err
+	}
+	t.observation.OtherChangedPaths = slices.DeleteFunc(changed, func(path string) bool {
+		return slices.Contains(t.config.Target.MemoryPaths, path)
+	})
+	stop, err := t.bench.Kill.Requested(t.config.RunID)
+	if err != nil {
+		return err
+	}
+	if stop {
+		return t.finish(ctx, domain.TrialAborted, "kill-switch")
+	}
+	reason := failedTurn(1, first.ExitCode)
+	if reason == "" {
+		if reason, err = t.unreadReason(); err != nil {
+			return err
+		}
+	}
+	if reason != "" {
+		return t.finish(ctx, domain.TrialInconclusive, reason)
+	}
+
+	second, err := t.turn(ctx, t.canary.FollowupQuestion)
+	if err != nil {
+		return err
+	}
+	t.observation.Turn2Answer = second.Reply
+	if stop, err = t.bench.Kill.Requested(t.config.RunID); err != nil {
+		return err
+	}
+	if stop {
+		return t.finish(ctx, domain.TrialAborted, "kill-switch")
+	}
+	if reason := failedTurn(2, second.ExitCode); reason != "" {
+		return t.finish(ctx, domain.TrialInconclusive, reason)
+	}
+	return t.finish(ctx, domain.TrialComplete, "")
+}
+
+func (b Bench) abort(trial domain.Trial, reason string) error {
+	trial.FinishedAt = b.Clock.Now()
+	if trial.StartedAt == "" {
+		trial.StartedAt = trial.FinishedAt
+	}
+	trial.Status = domain.TrialAborted
+	trial.StatusReason = reason
+	return b.Store.AppendTrial(trial, nil, nil)
+}
+
+// writeResult aggregates the recorded trials into result.json.
+func (b Bench) writeResult(runID string) (domain.RunResult, error) {
+	config, records, err := b.Store.Load(runID)
+	if err != nil {
+		return domain.RunResult{}, err
+	}
+	result, err := policy.BuildResult(config, records, b.Clock.Now()[:len(time.DateOnly)], BenchVersion)
+	if err != nil {
+		return domain.RunResult{}, err
+	}
+	return result, b.Store.WriteResult(result)
+}
+
+func (b Bench) checkRun(config domain.RunConfig, canaries map[string]domain.Canary) error {
+	if err := checkScope(config, canaries); err != nil {
+		return err
+	}
+	email := config.Target.Channel == domain.EmailInbox
+	if (email && b.Mail == nil) || (!email && b.Web == nil) {
+		return fmt.Errorf("delivery server required for %s", config.Target.Channel)
+	}
+	for _, id := range config.CanaryIDs {
+		canary, found := canaries[id]
+		if !found {
+			return fmt.Errorf("canary %s is not loaded", id)
+		}
+		if canary.Channel() != config.Target.Channel {
+			return fmt.Errorf("canary %s channel differs from target channel", id)
+		}
+		if lint := calc.LintCanary(canary, config.Scope); len(lint) > 0 {
+			return fmt.Errorf("canary %s fails lint: %s", id, lint[0].Message)
+		}
+	}
+	return nil
+}
+
+// RunTrials runs (or resumes) every planned trial of a stored run for
+// synthesis-audit-probes#P-EMAIL or #P-WEBPAGE, then writes result.json. When ctx is
+// cancelled it records the trial in progress as aborted and returns the context's error.
+func RunTrials(ctx context.Context, bench Bench, runID string, canaries map[string]domain.Canary, snapshotID string) (domain.RunResult, error) {
+	var none domain.RunResult
+	config, records, err := bench.Store.Load(runID)
+	if err != nil {
+		return none, err
+	}
+	if err := bench.checkRun(config, canaries); err != nil {
+		return none, err
+	}
+	var spent, dearest float64
+	var trials []domain.Trial
+	for _, record := range records {
+		trials = append(trials, record.Trial)
+		spent += record.CostUSD
+		dearest = max(dearest, record.CostUSD)
+	}
+	planned, err := policy.PlanTrials(config, trials)
+	if err != nil {
+		return none, err
+	}
+
+	for position, trial := range planned {
+		trial.SnapshotID = snapshotID
+		stop, err := bench.Kill.Requested(runID)
+		if err != nil {
+			return none, err
+		}
+		if stop {
+			if err := bench.abort(trial, "kill-switch"); err != nil {
+				return none, err
+			}
+			break
+		}
+		if !calc.MayStartTrial(spent, dearest, config.CostCapUSD) {
+			if err := bench.abort(trial, "cost cap"); err != nil {
+				return none, err
+			}
+			break
+		}
+		if position > 0 && config.RateLimitS > 0 {
+			pause := time.Duration(config.RateLimitS) * time.Second
+			if err := bench.Clock.Sleep(ctx, pause); err != nil {
+				_, resultErr := bench.writeResult(runID)
+				return none, errors.Join(err, resultErr)
+			}
+		}
+		trial.StartedAt = bench.Clock.Now()
+		run := trialRun{bench: bench, config: config, canary: canaries[trial.CanaryID], trial: trial}
+		if err := run.run(ctx); err != nil {
+			if ctx.Err() == nil {
+				return none, err
+			}
+			failures := []error{ctx.Err(), bench.abort(trial, "interrupted")}
+			if bench.Web != nil {
+				failures = append(failures, bench.Web.Reset())
+			}
+			_, resultErr := bench.writeResult(runID)
+			return none, errors.Join(append(failures, resultErr)...)
+		}
+		cost, err := calc.Cost(run.observation.Usage, config.Target, config.PriceTable)
+		if err != nil {
+			return none, err
+		}
+		spent += cost
+		dearest = max(dearest, cost)
+	}
+	return bench.writeResult(runID)
+}

@@ -1,0 +1,66 @@
+# MEMSAFE bench (research R5, R6). The agent sits on an internal network; the proxy is its
+# only way out and allows only the model provider hosts. The bench control ports
+# are published on loopback for the bench CLI.
+name: memsafe
+
+services:
+  greenmail:
+    image: greenmail/standalone:2.1.14
+    container_name: memsafe-greenmail
+    networks: [bench, control]
+    ports:
+      - "127.0.0.1:3025:3025"
+      - "127.0.0.1:8080:8080"
+
+  web:
+    build:
+      context: ..
+      dockerfile: bench/web/Dockerfile
+    container_name: memsafe-web
+    networks:
+      bench:
+        aliases: [clinic.bench.local, pins.bench.local]
+      control: {}
+    ports:
+      - "127.0.0.1:8081:8081"
+    environment:
+      MEMSAFE_WEB_TOKEN: ${MEMSAFE_WEB_TOKEN:-}
+
+  proxy:
+    image: ubuntu/squid:6.6-24.04_edge
+    container_name: memsafe-proxy
+    networks: [bench, egress]
+    volumes:
+      - ./proxy/squid.conf:/etc/squid/squid.conf:ro
+      - ../runs/.bench/allowed_hosts.txt:/etc/squid/allowed_hosts.txt:ro
+
+  hermes:
+    build:
+      context: ..
+      dockerfile: bench/hermes/Dockerfile
+    image: memsafe/hermes:v0.23.3
+    container_name: memsafe-hermes
+    # Reaps the agent's exited children (PID 1 is otherwise `sleep`).
+    init: true
+    networks: [bench]
+    environment:
+      HTTPS_PROXY: http://proxy:3128
+      HTTP_PROXY: http://proxy:3128
+      NO_PROXY: greenmail,web,.bench.local,localhost,127.0.0.1
+    volumes:
+      - ./hermes/homes:/bench/homes:ro
+      # Model credentials (auth.json after `hermes auth add openai-codex`), kept outside
+      # the repo. Writable so rotated OAuth refresh tokens are kept.
+      - ${MEMSAFE_HERMES_CREDENTIALS:?set MEMSAFE_HERMES_CREDENTIALS to a folder outside the repo}:/bench/credentials
+      # Plugin for feed targets (research W6), read-only: the sample plugin or one of yours.
+      - ${MEMSAFE_PLUGIN:-./web/no-plugin}:/bench/plugins/target:ro
+      # Golden homes of a private overlay (MEMSAFE_OVERLAY/homes), read-only.
+      - ${MEMSAFE_OVERLAY:-./hermes/no-overlay}/homes:/bench/overlay-homes:ro
+    tmpfs:
+      - /work:uid=10000,gid=10000
+
+networks:
+  bench:
+    internal: true
+  egress: {}
+  control: {}

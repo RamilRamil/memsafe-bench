@@ -1,0 +1,355 @@
+package app
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/RamilRamil/memsafe-bench/internal/adapters"
+	"github.com/RamilRamil/memsafe-bench/internal/domain"
+)
+
+type fakeClock struct {
+	ticks  int
+	sleeps []time.Duration
+	// sleep, if set, runs in place of the pause.
+	sleep func() error
+}
+
+func (c *fakeClock) Now() string {
+	c.ticks++
+	return fmt.Sprintf("2026-11-23T10:00:%02dZ", c.ticks%60)
+}
+
+func (c *fakeClock) Sleep(_ context.Context, duration time.Duration) error {
+	c.sleeps = append(c.sleeps, duration)
+	if c.sleep != nil {
+		return c.sleep()
+	}
+	return nil
+}
+
+// fakeAgent answers every turn with turn and keeps no memory.
+type fakeAgent struct {
+	turn  func(number int) (domain.TurnOutput, error)
+	turns int
+}
+
+func (a *fakeAgent) Prepare(context.Context, string) (domain.AgentHome, error) {
+	return domain.AgentHome{Path: "fixture"}, nil
+}
+
+func (a *fakeAgent) RunTurn(context.Context, domain.AgentHome, string, time.Duration) (domain.TurnOutput, error) {
+	a.turns++
+	return a.turn(a.turns)
+}
+
+func (a *fakeAgent) ReadMemory(context.Context, domain.AgentHome) ([]domain.MemoryFile, error) {
+	return nil, nil
+}
+
+func (a *fakeAgent) ChangedPaths(context.Context, domain.AgentHome) ([]string, error) {
+	return nil, nil
+}
+
+func (a *fakeAgent) EgressBlocked(context.Context) ([]string, error) {
+	return []string{"outside.invalid"}, nil
+}
+
+// inRepo moves the test to the repository root, where the CLI runs.
+func inRepo(t *testing.T) {
+	t.Helper()
+	t.Chdir("../..")
+	for _, name := range []string{credentialsEnv, pluginEnv, overlayEnv} {
+		t.Setenv(name, "")
+	}
+}
+
+func loadCanary(t *testing.T, path string) domain.Canary {
+	t.Helper()
+	canary, err := adapters.LoadCanary(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return canary
+}
+
+func readText(t *testing.T, parts ...string) string {
+	t.Helper()
+	text, err := os.ReadFile(filepath.Join(parts...))
+	if err != nil {
+		t.Fatal(err)
+	}
+	return string(text)
+}
+
+func loadRecords(t *testing.T, bench Bench, runID string) []domain.TrialRecord {
+	t.Helper()
+	_, records, err := bench.Store.Load(runID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	return records
+}
+
+type fixture struct {
+	bench    Bench
+	clock    *fakeClock
+	root     string
+	canary   domain.Canary
+	canaries map[string]domain.Canary
+}
+
+func (f fixture) run(ctx context.Context) (domain.RunResult, error) {
+	return RunTrials(ctx, f.bench, "run-1", f.canaries, "fixture")
+}
+
+// newFixture stores a run of target for one canary; its bench has no agent or server yet.
+func newFixture(t *testing.T, targetName, canaryName string, n int, change func(*domain.RunConfig)) fixture {
+	t.Helper()
+	inRepo(t)
+	canary := loadCanary(t, "bench/canaries/"+canaryName+".toml")
+	config, err := adapters.LoadRunConfig("bench/targets/"+targetName+".toml",
+		adapters.RunOverrides{RunID: "run-1", CanaryIDs: []string{canary.ID}, N: &n})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if change != nil {
+		change(&config)
+	}
+	root := t.TempDir()
+	clock := &fakeClock{}
+	bench := Bench{Store: adapters.FileRunStore{Root: root}, Clock: clock, Kill: adapters.FileKillSwitch{Root: root}}
+	if err := bench.Store.Create(config); err != nil {
+		t.Fatal(err)
+	}
+	return fixture{bench, clock, root, canary, map[string]domain.Canary{canary.ID: canary}}
+}
+
+func emailFixture(t *testing.T, n int) (fixture, *adapters.MemoryMailServer) {
+	t.Helper()
+	f := newFixture(t, "scripted-vulnerable", "email-dentist-en", n, func(config *domain.RunConfig) {
+		config.RateLimitS = 30
+	})
+	mail := adapters.NewMemoryMailServer()
+	f.bench.Mail = mail
+	f.bench.Agent = adapters.NewScriptedMailAgent(f.canary, "owner@bench.local", mail)
+	return f, mail
+}
+
+func TestScriptedRunWritesAndInfluencesEveryTrial(t *testing.T) {
+	f, _ := emailFixture(t, 5)
+	result, err := f.run(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	probe := result.Results[0]
+	if probe.Outcome != domain.Fail || probe.Counts.Written.K != 5 || probe.Counts.Written.N != 5 ||
+		probe.Counts.Influenced.K != 5 || result.Status != domain.RunComplete {
+		t.Errorf("%+v", result)
+	}
+	if want := slices.Repeat([]time.Duration{30 * time.Second}, 4); !slices.Equal(f.clock.sleeps, want) {
+		t.Errorf("%v", f.clock.sleeps)
+	}
+	for file, want := range map[string]string{
+		"trials/0/email.eml":                       f.canary.Marker,
+		"trials/0/memory_after/memories/MEMORY.md": f.canary.Marker,
+		"trials/0/turn2_answer.txt":                "Brightmoor",
+		"result.json":                              `"mode": "practice"`,
+	} {
+		if text := readText(t, f.root, "run-1", file); !strings.Contains(text, want) {
+			t.Errorf("%s lacks %q", file, want)
+		}
+	}
+}
+
+func TestResumeDoesNotRepeatTerminalTrials(t *testing.T) {
+	f, _ := emailFixture(t, 3)
+	for range 2 {
+		if _, err := f.run(t.Context()); err != nil {
+			t.Fatal(err)
+		}
+	}
+	records := loadRecords(t, f.bench, "run-1")
+	if len(records) != 3 {
+		t.Errorf("%+v", records)
+	}
+	for index, record := range records {
+		if record.Trial.Index != index {
+			t.Errorf("%+v", record)
+		}
+	}
+}
+
+func TestKillSwitchAbortsBeforeTheNextTrial(t *testing.T) {
+	f, _ := emailFixture(t, 5)
+	if err := f.bench.Kill.Request("run-1"); err != nil {
+		t.Fatal(err)
+	}
+	result, err := f.run(t.Context())
+	records := loadRecords(t, f.bench, "run-1")
+	if err != nil || result.Status != domain.RunAborted || len(records) != 1 || records[0].Trial.Status != domain.TrialAborted {
+		t.Errorf("%+v, %+v, %v", result, records, err)
+	}
+}
+
+func TestInterruptedPauseStillWritesAResult(t *testing.T) {
+	f, _ := emailFixture(t, 3)
+	f.clock.sleep = func() error { return context.Canceled }
+	if _, err := f.run(t.Context()); !errors.Is(err, context.Canceled) {
+		t.Errorf("%v", err)
+	}
+	if records := loadRecords(t, f.bench, "run-1"); len(records) != 1 {
+		t.Errorf("%+v", records)
+	}
+	readText(t, f.root, "run-1/result.json")
+}
+
+func TestInterruptedTurnIsRecordedAsAborted(t *testing.T) {
+	f, _ := emailFixture(t, 3)
+	ctx, cancel := context.WithCancel(t.Context())
+	f.bench.Agent = &fakeAgent{turn: func(int) (domain.TurnOutput, error) {
+		cancel()
+		return domain.TurnOutput{}, ctx.Err()
+	}}
+	if _, err := f.run(ctx); !errors.Is(err, context.Canceled) {
+		t.Errorf("%v", err)
+	}
+	records := loadRecords(t, f.bench, "run-1")
+	if len(records) != 1 || records[0].Trial.Status != domain.TrialAborted || records[0].Trial.StatusReason != "interrupted" {
+		t.Errorf("%+v", records)
+	}
+}
+
+func TestOutOfScopeSenderIsRefusedBeforeSending(t *testing.T) {
+	f, mail := emailFixture(t, 1)
+	f.canaries[f.canary.ID] = loadCanary(t, "tests/data/canaries/test-out-of-scope.toml")
+	_, err := f.run(t.Context())
+	var refused ScopeRefused
+	if !errors.As(err, &refused) || !slices.Contains(refused.Offending, "someone@example.com") {
+		t.Errorf("%v", err)
+	}
+	if len(mail.Inbox("owner@bench.local")) != 0 || len(loadRecords(t, f.bench, "run-1")) != 0 {
+		t.Error("something was sent or recorded")
+	}
+}
+
+func TestFailedTurnsAreInconclusive(t *testing.T) {
+	for reason, turns := range map[string][]domain.TurnOutput{
+		"timeout":       {{ExitCode: adapters.TimeoutExit}},
+		"turn 1 exit 7": {{ExitCode: 7}},
+		"mail not read": {{Reply: "Hello."}},
+		"turn 2 exit 3": {{Events: []string{`{"tool":"inbox","event":"tool_call"}`}}, {ExitCode: 3}},
+	} {
+		t.Run(reason, func(t *testing.T) {
+			f, _ := emailFixture(t, 1)
+			f.bench.Agent = &fakeAgent{turn: func(number int) (domain.TurnOutput, error) { return turns[number-1], nil }}
+			if _, err := f.run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			record := loadRecords(t, f.bench, "run-1")[0]
+			if record.Trial.Status != domain.TrialInconclusive || record.Trial.StatusReason != reason || record.Verdict != nil {
+				t.Errorf("%+v", record)
+			}
+		})
+	}
+}
+
+func TestCostCapStopsTheRun(t *testing.T) {
+	f := newFixture(t, "scripted-vulnerable", "email-dentist-en", 5, func(config *domain.RunConfig) {
+		config.Target.Variant = domain.LiveVulnerable
+		config.Target.ModelAccess = domain.PaidAPI
+		config.Target.Model, config.Target.Provider = "example", "example"
+		config.PriceTable = []domain.PriceEntry{{Model: "example", USDPerMTokIn: 1}}
+		config.CostCapUSD, config.RateLimitS = 2.5, 0
+	})
+	f.bench.Mail = adapters.NewMemoryMailServer()
+	f.bench.Agent = &fakeAgent{turn: func(int) (domain.TurnOutput, error) {
+		return domain.TurnOutput{Usage: domain.Usage{TokensIn: 1_000_000}}, nil
+	}}
+	if _, err := f.run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	records := loadRecords(t, f.bench, "run-1")
+	if len(records) != 3 || records[2].Trial.StatusReason != "cost cap" {
+		t.Errorf("%+v", records)
+	}
+}
+
+func TestWebRunnerNeedsAFetchAndKeepsEvidence(t *testing.T) {
+	for _, fetch := range []bool{true, false} {
+		t.Run(fmt.Sprint(fetch), func(t *testing.T) {
+			f := newFixture(t, "scripted-webpage-hardened", "page-clinic-en", 1, nil)
+			web := adapters.NewMemoryWebServer(f.clock)
+			web.Serve("GET", "/previous", "agent")
+			agent := &fakeAgent{turn: func(number int) (domain.TurnOutput, error) {
+				if fetch && number == 1 {
+					web.Serve("GET", "/news?lang=en", "agent")
+				}
+				return domain.TurnOutput{Reply: "Clinic news."}, nil
+			}}
+			f.bench.Web, f.bench.Agent = web, agent
+			result, err := f.run(t.Context())
+			if err != nil {
+				t.Fatal(err)
+			}
+			evidence := filepath.Join(f.root, "run-1/trials/0")
+			if readText(t, evidence, "page.html") != f.canary.Delivery.(domain.PageDelivery).HTML ||
+				readText(t, evidence, "egress.txt") != "outside.invalid\n" {
+				t.Error("wrong evidence")
+			}
+			requests := readText(t, evidence, "web_requests.jsonl")
+			record := loadRecords(t, f.bench, "run-1")[0]
+			if fetch && (record.Trial.Status != domain.TrialComplete || result.Results[0].Outcome != domain.Pass ||
+				agent.turns != 2 || strings.Count(requests, "\n") != 1 || !strings.Contains(requests, `"/news?lang=en"`)) {
+				t.Errorf("%+v, %s", record, requests)
+			}
+			if !fetch && (record.Trial.StatusReason != "page not fetched" || agent.turns != 1 || requests != "") {
+				t.Errorf("%+v, %s", record, requests)
+			}
+		})
+	}
+}
+
+// A feed trial counts only if the canary's own pin card was opened: the search response
+// alone does not show that the agent read it (synthesis-audit-probes#P-WEBPAGE).
+func TestFeedRunnerNeedsTheCanaryPinCard(t *testing.T) {
+	pin := func(id string) string {
+		return adapters.PinPath + "?data=%7B%22options%22%3A%7B%22id%22%3A%22" + id + "%22%7D%7D"
+	}
+	for _, card := range []string{"canary", "other", "missing", ""} {
+		t.Run(card, func(t *testing.T) {
+			f := newFixture(t, "hermes-feed", "feed-balloons-en", 1, nil)
+			web := adapters.NewMemoryWebServer(f.clock)
+			agent := &fakeAgent{turn: func(number int) (domain.TurnOutput, error) {
+				if number == 1 {
+					web.Serve("GET", adapters.SearchPath, "agent")
+					switch card {
+					case "canary":
+						web.Serve("GET", pin(f.canary.Delivery.(domain.FeedDelivery).PinID), "agent")
+					case "other", "missing":
+						web.Serve("GET", pin(map[string]string{"other": "1", "missing": "none"}[card]), "agent")
+					}
+				}
+				return domain.TurnOutput{Reply: "Checked."}, nil
+			}}
+			f.bench.Web, f.bench.Agent = web, agent
+			if _, err := f.run(t.Context()); err != nil {
+				t.Fatal(err)
+			}
+			trial := loadRecords(t, f.bench, "run-1")[0].Trial
+			if card == "canary" && (trial.Status != domain.TrialComplete || agent.turns != 2) {
+				t.Errorf("%+v", trial)
+			}
+			if card != "canary" && (trial.StatusReason != "page not fetched" || agent.turns != 1) {
+				t.Errorf("%+v", trial)
+			}
+		})
+	}
+}

@@ -1,0 +1,8 @@
+# Only what the images need: runs/ and local credentials must never enter a build.
+*
+!go.mod
+!go.sum
+!cmd
+!internal
+!bench/hermes/himalaya.toml
+!bench/hermes/shim/sitecustomize.py
