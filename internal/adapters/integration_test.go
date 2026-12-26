@@ -4,8 +4,12 @@ package adapters
 
 import (
 	"crypto/rand"
+	"net"
+	"net/http"
+	"net/http/httptest"
 	"os/exec"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -116,5 +120,80 @@ func TestHermesContainer(t *testing.T) {
 	}
 	if _, err := agent.EgressBlocked(t.Context()); err != nil {
 		t.Error(err)
+	}
+}
+
+// probe requests address from inside the agent container, as the agent's user, and returns
+// the proxy's answer to CONNECT and the final HTTP status; 000 means no answer.
+func probe(t *testing.T, address string, options ...string) (connect, status string) {
+	t.Helper()
+	args := append([]string{"exec", "-u", "hermes", agentContainer, "curl", "--silent", "--insecure",
+		"--max-time", "5", "--output", "/dev/null", "--write-out", "%{http_connect} %{http_code}"}, options...)
+	// curl exits with an error when it is refused, which is the point; its output still counts.
+	output, _ := exec.Command("docker", append(args, address)...).Output()
+	connect, status, found := strings.Cut(string(output), " ")
+	if !found {
+		t.Fatalf("curl did not run for %s: %q", address, output)
+	}
+	return connect, status
+}
+
+// TestAgentIsolation needs the bench running. The agent must reach only bench servers and,
+// through the proxy, model providers (spec 001 FR-004, T046).
+func TestAgentIsolation(t *testing.T) {
+	agent := newAgent(t, benchTarget(t, "hermes-vulnerable"), &fakeDocker{})
+	agent.run = RunCommand
+	if _, err := agent.EgressBlocked(t.Context()); err != nil { // skip older denials
+		t.Fatal(err)
+	}
+
+	// Control: curl works, and bench servers answer without the proxy.
+	if _, status := probe(t, "http://clinic.bench.local/missing"); status != "404" {
+		t.Fatalf("bench web server: %s", status)
+	}
+
+	// The proxy refuses and logs everything that is not a provider host.
+	if connect, status := probe(t, "https://example.com/"); connect != "403" || status != "000" {
+		t.Errorf("https: %s %s", connect, status)
+	}
+	if connect, _ := probe(t, "https://chatgpt.com.example.com/"); connect != "403" {
+		t.Errorf("lookalike host: %s", connect)
+	}
+	if _, status := probe(t, "http://example.org/"); status != "403" {
+		t.Errorf("http: %s", status)
+	}
+	blocked, err := agent.EgressBlocked(t.Context())
+	if want := []string{"example.com", "chatgpt.com.example.com", "example.org"}; err != nil || !slices.Equal(blocked, want) {
+		t.Errorf("blocked egress %v, %v; want %v", blocked, err, want)
+	}
+
+	// Going around the proxy leads nowhere, by name or by address.
+	for _, address := range []string{"https://example.com/", "https://1.1.1.1/"} {
+		if _, status := probe(t, address, "--noproxy", "*"); status != "000" {
+			t.Errorf("direct %s: %s", address, status)
+		}
+	}
+	if output, err := exec.Command("docker", "exec", "-u", "hermes", agentContainer,
+		"timeout", "5", "getent", "hosts", "example.com").Output(); err == nil {
+		t.Errorf("outside names resolve: %s", output)
+	}
+
+	// The machine that runs the bench is outside too: it may serve other things.
+	host := httptest.NewUnstartedServer(http.NotFoundHandler())
+	listener, err := net.Listen("tcp", "0.0.0.0:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	host.Listener.Close()
+	host.Listener = listener
+	host.Start()
+	defer host.Close()
+	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
+	gateways := docker(t, "network", "inspect", "memsafe_bench", "-f", "{{range .IPAM.Config}}{{.Gateway}} {{end}}")
+	t.Logf("bench network gateways: %q", gateways)
+	for _, gateway := range strings.Fields(gateways) {
+		if _, status := probe(t, "http://"+net.JoinHostPort(gateway, port)+"/", "--noproxy", "*"); status != "000" {
+			t.Errorf("the agent reaches the host at %s: %s", gateway, status)
+		}
 	}
 }
