@@ -3,6 +3,7 @@
 package app
 
 import (
+	"context"
 	"encoding/json"
 	"os"
 	"os/exec"
@@ -56,6 +57,17 @@ func startStandIn(t *testing.T, home string) string {
 		`rm -rf "$2" && cp -a "$1" "$2" && chmod -R u+w "$2" && printf '%s\n' "$3" >> "$2/config.yaml"`,
 		"golden", home, golden, standInModel)
 	return golden
+}
+
+// loggedCommands shows why a container command failed; the adapter itself keeps only its exit code.
+func loggedCommands(t *testing.T) adapters.CommandRunner {
+	return func(ctx context.Context, command []string, stdin string, timeout time.Duration) (adapters.CommandResult, error) {
+		done, err := adapters.RunCommand(ctx, command, stdin, timeout)
+		if (err != nil || done.ExitCode != 0) && !slices.Contains(command, "pkill") {
+			t.Logf("%v: exit %d, %v\n%.3000s\n%.1500s", command, done.ExitCode, err, done.Stderr, done.Stdout)
+		}
+		return done, err
+	}
 }
 
 type standInRequest struct {
@@ -124,7 +136,7 @@ func runWithStandIn(t *testing.T, path domain.LaunderPath) {
 	}
 	cli.newAgent = func(target domain.Target, golden string, credentials []string) (liveAgent, error) {
 		target.Provider, target.Model = "", "" // from the golden home
-		return adapters.NewHermesAgent(target, startStandIn(t, golden), credentials, adapters.RunCommand)
+		return adapters.NewHermesAgent(target, startStandIn(t, golden), credentials, loggedCommands(t))
 	}
 
 	started := time.Now()
