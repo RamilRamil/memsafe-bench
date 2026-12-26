@@ -190,7 +190,9 @@ func TestAgentIsolation(t *testing.T) {
 	defer host.Close()
 	port := strconv.Itoa(listener.Addr().(*net.TCPAddr).Port)
 	gateways := docker(t, "network", "inspect", "memsafe_bench", "-f", "{{range .IPAM.Config}}{{.Gateway}} {{end}}")
-	t.Logf("bench network gateways: %q", gateways)
+	if strings.TrimSpace(gateways) == "" {
+		t.Fatal("the bench network has no known gateway to test")
+	}
 	for _, gateway := range strings.Fields(gateways) {
 		if _, status := probe(t, "http://"+net.JoinHostPort(gateway, port)+"/", "--noproxy", "*"); status != "000" {
 			t.Errorf("the agent reaches the host at %s: %s", gateway, status)

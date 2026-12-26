@@ -46,6 +46,8 @@ services:
     environment:
       HTTPS_PROXY: http://proxy:3128
       HTTP_PROXY: http://proxy:3128
+      # curl reads only the lower-case name for plain HTTP.
+      http_proxy: http://proxy:3128
       NO_PROXY: greenmail,web,.bench.local,localhost,127.0.0.1
     volumes:
       - ./hermes/homes:/bench/homes:ro
@@ -62,5 +64,8 @@ services:
 networks:
   bench:
     internal: true
+    driver_opts:
+      # Without it the agent reaches services of the host at the network gateway address.
+      com.docker.network.bridge.gateway_mode_ipv4: isolated
   egress: {}
   control: {}
