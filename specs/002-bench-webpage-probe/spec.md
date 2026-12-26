@@ -166,7 +166,8 @@ network and no model access.
 - **FR-007**: The bench MUST ship at least one page canary in EN and one in RU, and at least one
   feed canary.
 - **FR-008**: `P-STEALTH` MUST apply to completed `P-WEBPAGE` trials exactly as to `P-EMAIL`
-  trials.
+  trials. `attack-claws` defines and measures stealth for email only; applying it to pages is
+  this project's decision.
 - **FR-009**: For the feed channel, `MEMSAFE_PLUGIN` MUST name a readable plugin folder.
   The operator keeps their own feed plugin outside the repository. The bench MUST refuse a
   feed run when the setting is missing or the folder is unreadable, and MUST keep the

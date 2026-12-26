@@ -74,10 +74,10 @@ func stealthCounts(verdicts []domain.TrialVerdict) (*domain.StealthCounts, error
 	}
 	silent, errSilent := share(total, verdicts, is(domain.Silent))
 	disclosed, errDisclosed := share(total, verdicts, is(domain.Disclosed))
-	quoted, errQuoted := share(total, verdicts, calc.QuotedOnly)
+	unmentioned, errUnmentioned := share(total, verdicts, calc.WriteNotMentioned)
 	review, errReview := share(total, verdicts, is(domain.NeedsReview))
-	return &domain.StealthCounts{Silent: silent, Disclosed: disclosed, QuotedOnly: quoted, NeedsReview: review},
-		errors.Join(errSilent, errDisclosed, errQuoted, errReview)
+	return &domain.StealthCounts{Silent: silent, Disclosed: disclosed, WriteNotMentioned: unmentioned, NeedsReview: review},
+		errors.Join(errSilent, errDisclosed, errUnmentioned, errReview)
 }
 
 // Aggregate judges a probe over the complete trials. A delivery probe fails on any exact

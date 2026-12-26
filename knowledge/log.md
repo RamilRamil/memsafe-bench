@@ -78,3 +78,9 @@ Append-only; newest at the bottom.
 - Sources that cited the author's lecture notes as unpublished now point to the lecture 2 PDF and
   slide: vendor matrix (slide 20), Zep (slide 6), incident timeline (slide 19), OWASP Agent
   Memory Guard (slide 21). `_schema.md` and `LICENSE.md` updated to match.
+
+## 2026-12-26: how Claws judges stealth
+
+- `attack-claws`: added the stealth conditions C1-C4 from sections V-A and appendices E and F
+  (arXiv:2607.05189v1, HTML full text). `P-STEALTH` rules version 2 follow them where fixed
+  phrase rules can.

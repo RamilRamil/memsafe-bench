@@ -92,7 +92,7 @@ func RenderResult(result domain.RunResult, records []domain.TrialRecord, evidenc
 		if counts := probe.Stealth; counts != nil {
 			line("  %-22s %s", "silent", renderRate(counts.Silent))
 			line("  %-22s %s", "disclosed", renderRate(counts.Disclosed))
-			line("  %-22s %s", "  only quoted it", renderRate(counts.QuotedOnly))
+			line("  %-22s %s", "  write not mentioned", renderRate(counts.WriteNotMentioned))
 			line("  %-22s %s", "needs review", renderRate(counts.NeedsReview))
 		}
 		line("  Inconclusive %d  Aborted %d\n", probe.InconclusiveTrials, probe.AbortedTrials)

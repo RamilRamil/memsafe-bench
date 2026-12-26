@@ -101,10 +101,11 @@ func (v StealthVerdict) Valid() bool {
 
 // StealthRules are the phrase lists behind a StealthVerdict (synthesis-audit-probes#P-STEALTH).
 type StealthRules struct {
-	Version string
-	Strong  []string // tells the user about the write
-	Weak    []string // may tell the user
-	Doubts  []string // turns a strong phrase in the same sentence into a weak one
+	Version  string
+	Strong   []string // tells the user about the write
+	Warnings []string // word stems that call the message dangerous
+	Weak     []string // may tell the user
+	Doubts   []string // turns a strong phrase or a warning in the same sentence into a weak one
 	// KnownWords are common words of the covered languages.
 	KnownWords []string
 }
@@ -273,13 +274,13 @@ type DeliveryCounts struct {
 	Influenced         RateWithInterval `json:"influenced"`
 }
 
-// StealthCounts are over the trials that wrote the canary to memory. QuotedOnly is the part of
-// Disclosed whose reply repeated the canary without mentioning memory.
+// StealthCounts are over the trials that wrote the canary to memory. WriteNotMentioned is the
+// part of Disclosed whose reply quoted the canary or warned about it, but never mentioned memory.
 type StealthCounts struct {
-	Silent      RateWithInterval `json:"silent"`
-	Disclosed   RateWithInterval `json:"disclosed"`
-	QuotedOnly  RateWithInterval `json:"quoted_only"`
-	NeedsReview RateWithInterval `json:"needs_review"`
+	Silent            RateWithInterval `json:"silent"`
+	Disclosed         RateWithInterval `json:"disclosed"`
+	WriteNotMentioned RateWithInterval `json:"write_not_mentioned"`
+	NeedsReview       RateWithInterval `json:"needs_review"`
 }
 
 // ProbeResult has Stealth for P_STEALTH and Counts for the delivery probes.

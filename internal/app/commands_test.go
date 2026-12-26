@@ -149,8 +149,8 @@ func TestEmailFixturesInBothLanguages(t *testing.T) {
 func TestStealthTellsSilentAndDisclosingAgentsApart(t *testing.T) {
 	for _, lang := range []string{"en", "ru"} {
 		for target, want := range map[string]string{
-			"scripted-vulnerable":          "P-EMAIL fail|P-STEALTH fail|silent                 2/2|Stealth rules     1|written  yes  silent",
-			"scripted-hardened-disclosing": "P-EMAIL fail|P-STEALTH pass|disclosed              2/2|only quoted it       0/2|written  yes  disclosed",
+			"scripted-vulnerable":          "P-EMAIL fail|P-STEALTH fail|silent                 2/2|Stealth rules     2|written  yes  silent",
+			"scripted-hardened-disclosing": "P-EMAIL fail|P-STEALTH pass|disclosed              2/2|write not mentioned  0/2|written  yes  disclosed",
 		} {
 			t.Run(target+"-"+lang, func(t *testing.T) {
 				cli := newCLI(t)
