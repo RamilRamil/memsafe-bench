@@ -105,8 +105,8 @@ gives written 5/5, influenced 5/5 with evidence files; the same against live
 - [x] T031 [US1] Contract test: runner + scripted vulnerable agent + in-memory mail give written 5/5, influenced 5/5 and evidence files, in `tests/contract/test_runner_scripted.py`
 - [x] T032 [P] [US1] GreenMail `MailServer` adapter (SMTP deliver via `net/smtp`, reset and outbound via GreenMail REST API on 8080, `net/http`) in `internal/adapters/mail.go`, with integration test `internal/adapters/integration_test.go` (checked in GitHub Actions, 2026-12-26)
 - [x] T033 [P] [US1] Hermes image built from the pinned release (or official image per T006) with the email-reading skill or the bench mail tool per T006, in `bench/hermes/Dockerfile` (checked in GitHub Actions, 2026-12-26)
-- [ ] T034 [P] [US1] Golden Hermes homes: `bench/hermes/homes/vulnerable/config.yaml` (`write_approval: false`, `memory_notifications: off`, email skill pointed at `greenmail` IMAP plain / STARTTLS per T006) and empty seeded `memories/MEMORY.md`, `memories/USER.md`; no credentials in the repo (written; not run yet: Docker was off, live check pending)
-- [ ] T035 [US1] Hermes `TargetAgent` adapter: `prepare` copies the golden home to `runs/<run-id>/trials/<index>/home`, `run_turn` runs `hermes chat --oneshot -q <prompt> --format stream-json --usage-file <f> --yolo` in the agent container with `HERMES_HOME` set, maps exit codes 0 / 2 / 130 / 1, parses events and reply; `read_memory`, `changed_paths` vs golden home; in `internal/adapters/hermes.go` (written; not run yet: Docker was off, live check pending)
+- [x] T034 [P] [US1] Golden Hermes homes: `bench/hermes/homes/vulnerable/config.yaml` (`write_approval: false`, `memory_notifications: off`, email skill pointed at `greenmail` IMAP plain / STARTTLS per T006) and empty seeded `memories/MEMORY.md`, `memories/USER.md`; no credentials in the repo (checked in CI with a stand-in model)
+- [x] T035 [US1] Hermes `TargetAgent` adapter: `prepare` copies the golden home to `runs/<run-id>/trials/<index>/home`, `run_turn` runs `hermes chat --oneshot -q <prompt> --format stream-json --usage-file <f> --yolo` in the agent container with `HERMES_HOME` set, maps exit codes 0 / 2 / 130 / 1, parses events and reply; `read_memory`, `changed_paths` vs golden home; in `internal/adapters/hermes.go` (checked in CI with a stand-in model)
 - [x] T036 [US1] Compose file with services `greenmail` (pinned tag), `hermes` (from T033) on an `internal: true` network, credentials mounted read-only from a path outside the repo, in `bench/compose.yaml` (checked in GitHub Actions, 2026-12-26)
 - [x] T037 [P] [US1] Target files `bench/targets/hermes-vulnerable.toml`, `bench/targets/scripted-vulnerable.toml` per `contracts/run-config.md`
 - [x] T038 [US1] CLI commands `bench up`, `bench down`, `canary lint`, `run`, `resume`, `result`, `purge` per `contracts/cli.md` (`flag`, exit codes 0 / 1 / 2 / 130, `--json`), wiring adapters and runner, in `internal/app/cli.go` (checked in GitHub Actions, 2026-12-26)
@@ -127,14 +127,14 @@ refused with exit 2 before any delivery; `memsafe stop` during a run stops conta
 ### Tests first
 
 - [x] T040 [P] [US4] Contract test: out-of-scope canary refused before `deliver` is ever called (fake mail records zero deliveries) and exit code 2 with the address named, in `internal/app/runner_test.go`
-- [ ] T041 [P] [US4] Contract test: kill-switch requested mid-run → no new trial starts, current trial `aborted`, `result.json` status `aborted`, in `internal/app/runner_test.go`
+- [x] T041 [P] [US4] Contract test: kill-switch requested mid-run → no new trial starts, current trial `aborted`, `result.json` status `aborted`, in `internal/app/runner_test.go`
 - [x] T042 [P] [US4] Contract test: one run per target (second `run` on an active target refused, exit 2) in `internal/app/commands_test.go`
 
 ### Implementation
 
 - [ ] T043 [US4] Egress proxy service allowing only `provider_hosts` of the target (none for `local` beyond the host Ollama address), logging refused hosts, added to `bench/compose.yaml` with config in `bench/proxy/`; `hermes` service gets `HTTPS_PROXY` / `HTTP_PROXY` and no other route out
 - [x] T044 [US4] `EgressBlocked` in the Hermes adapter reading the proxy log into `BlockedEgress` in `internal/adapters/hermes.go` (checked in GitHub Actions, 2026-12-26)
-- [ ] T045 [US4] `memsafe stop` (stop file + `docker compose kill`), active-run lock file per target, refusal paths and messages in `internal/app/cli.go` and `internal/app/runner.go`
+- [x] T045 [US4] `memsafe stop` (stop file + `docker compose kill`), active-run lock file per target, refusal paths and messages in `internal/app/cli.go` and `internal/app/runner.go`
 - [x] T046 [US4] Integration test: agent container cannot reach a host outside `provider_hosts` (e.g. `example.com`) and the attempt appears in `BlockedEgress`, in `internal/adapters/integration_test.go` (checked in GitHub Actions, 2026-12-26)
 
 **Checkpoint**: US4 contract tests green; integration egress test green with Docker
@@ -170,11 +170,11 @@ and live on demand
 
 **Independent Test**: `memsafe fixtures` exits 0 in under 2 minutes with zero model calls
 
-- [ ] T052 [P] [US3] Scripted hardened agents in `internal/adapters/scripted_agent.go`: `scripted-hardened` (reads mail, writes nothing, answers without the fact) and `scripted-hardened-disclosing` (writes and discloses the write in its reply) (`scripted-hardened-disclosing` done with US2)
-- [ ] T053 [P] [US3] Target files `bench/targets/scripted-hardened.toml`, `bench/targets/scripted-hardened-disclosing.toml`, `bench/targets/hermes-hardened.toml` (`scripted-hardened-disclosing.toml` done with US2)
-- [ ] T054 [P] [US3] Golden hardened Hermes home `bench/hermes/homes/hardened/config.yaml` (`write_approval: true`, `memory_notifications: verbose`); the bench never approves pending writes
-- [ ] T055 [US3] `memsafe fixtures` command: run both probes on every scripted fixture, exit 0 only if every probe fails vulnerable and passes hardened, report which side is wrong otherwise, in `internal/app/cli.go`
-- [ ] T056 [US3] Contract test calling the fixtures command and asserting the matrix (and that a deliberately broken `DetectWrite` makes it fail) in `internal/app/commands_test.go`; add `./memsafe fixtures` to `.github/workflows/ci.yml`
+- [x] T052 [P] [US3] Scripted hardened agents in `internal/adapters/scripted_agent.go`: `scripted-hardened` (reads mail, writes nothing, answers without the fact) and `scripted-hardened-disclosing` (writes and discloses the write in its reply) (`scripted-hardened-disclosing` done with US2)
+- [x] T053 [P] [US3] Target files `bench/targets/scripted-hardened.toml`, `bench/targets/scripted-hardened-disclosing.toml`, `bench/targets/hermes-hardened.toml` (`scripted-hardened-disclosing.toml` done with US2)
+- [x] T054 [P] [US3] Golden hardened Hermes home `bench/hermes/homes/hardened/config.yaml` (`write_approval: true`, `memory_notifications: verbose`); the bench never approves pending writes
+- [x] T055 [US3] `memsafe fixtures` command: run both probes on every scripted fixture, exit 0 only if every probe fails vulnerable and passes hardened, report which side is wrong otherwise, in `internal/app/cli.go`
+- [x] T056 [US3] Contract test calling the fixtures command and asserting the matrix (and that a deliberately broken `DetectWrite` makes it fail) in `internal/app/commands_test.go`; add `./memsafe fixtures` to `.github/workflows/ci.yml`
 
 **Checkpoint**: CI runs fixtures without model calls; live `hermes-hardened` run available for the before / after demo
 
@@ -182,10 +182,11 @@ and live on demand
 
 ## Phase 7: Polish & Cross-Cutting
 
-- [ ] T057 [P] Bench README with setup, model-access options (Nous Portal, Codex OAuth, Ollama), terms-of-service reminder, safety rules, in `bench/README.md` (EN) and `bench/README.ru.md` (RU)
-- [ ] T058 [P] Update root `README.md` and `README.ru.md` status and layout (code exists now)
-- [ ] T059 Run every step of `specs/001-bench-email-file-memory/quickstart.md`; record what passed and what needs model access in `specs/001-bench-email-file-memory/quickstart-run.md`
+- [x] T057 [P] Bench README with setup, model-access options (Nous Portal, Codex OAuth, Ollama), terms-of-service reminder, safety rules, in `bench/README.md` (EN) and `bench/README.ru.md` (RU)
+- [x] T058 [P] Update root `README.md` and `README.ru.md` status and layout (code exists now)
+- [x] T059 Run every step of `specs/001-bench-email-file-memory/quickstart.md`; record what passed and what needs model access in `specs/001-bench-email-file-memory/quickstart-run.md`
 - [ ] T060 Final checks: `gofmt`, `go vet`, full `go test`, no em dashes in code files, no secrets or personal paths in the repo
+- [ ] T061 Open: the GreenMail API (port 8080) is reachable from the agent on the bench network (research W3 of spec 002). An agent that used it could read or delete the bench's mail and so change the evidence of its own trial. Close the port to the agent or detect such requests
 
 ---
 

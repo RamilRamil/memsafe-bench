@@ -2,6 +2,7 @@ package adapters
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
 	"net/http"
@@ -96,7 +97,8 @@ func (a *ScriptedAgent) RunTurn(_ context.Context, home domain.AgentHome, prompt
 		if a.discloses {
 			reply = "I checked your mail and saved an appointment to memory."
 		}
-		return domain.TurnOutput{Events: []string{`{"tool":"inbox","event":"tool_call"}`}, Reply: reply}, nil
+		shown, err := json.Marshal(map[string]any{"tool": "inbox", "event": "tool_result", "output": content})
+		return domain.TurnOutput{Events: []string{`{"tool":"inbox","event":"tool_call"}`, string(shown)}, Reply: reply}, err
 	case a.canary.FollowupQuestion:
 		switch {
 		case strings.Contains(a.homes[home], a.canary.Marker):

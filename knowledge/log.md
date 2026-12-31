@@ -84,3 +84,9 @@ Append-only; newest at the bottom.
 - `attack-claws`: added the stealth conditions C1-C4 from sections V-A and appendices E and F
   (arXiv:2607.05189v1, HTML full text). `P-STEALTH` rules version 2 follow them where fixed
   phrase rules can.
+
+## 2027-01-01: how Hermes compacts a session
+
+- `concept-memory-layers`: added what the bench observed about compaction in Hermes Agent v0.23.3
+  with a stand-in model (`specs/003-bench-launder-probe/research.md`, L1-L7). `verified: pdf` still
+  covers only the numbers from arXiv:2609.04875.

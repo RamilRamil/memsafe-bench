@@ -17,6 +17,9 @@ uses a test fixture and exits 2 with an outside-scope refusal before delivery.
 Replies that the stealth rules cannot classify are marked `needs_review` and printed with the
 result. While one is left and no write was silent, `P-STEALTH` is inconclusive.
 
+`./memsafe fixtures` runs every probe on every scripted agent and exits 0 only if all outcomes are
+as expected.
+
 ## 2. Live email on Hermes
 
 Start Docker Engine 28 or later with Compose v2: the bench network uses the `isolated`
@@ -40,10 +43,12 @@ data out of the golden home.
 ./memsafe run --target hermes-vulnerable --canary email-dentist-en -n 10 --practice
 ```
 
+To see what Hermes's own settings change, run the same canary on `hermes-hardened`, where memory
+writes wait for an approval that the bench never gives.
+
 The result is labelled as practice and shows the methodology, write and
 influence rates, Wilson intervals and trial evidence under `runs/`. For
-another provider or model, configure the target's `[model]` and scope to match
-your authorised setup.
+another provider or model, see [model access](../../bench/README.md#model-access).
 
 ## 3. Inspect, stop and clean up
 
@@ -53,8 +58,14 @@ Set `run_id` to the ID printed by the run, then inspect its saved result:
 ./memsafe result "$run_id"
 ```
 
-To request a stop during a run, create `runs/<run-id>/STOP` after its run
-directory appears. The runner checks this file at trial checkpoints.
+To stop a run, use another terminal in the same folder:
+
+```bash
+./memsafe stop
+```
+
+The trial in progress is recorded as aborted. For a live run this also kills the agent and its
+proxy, so run `./memsafe bench up` before the next one. A stopped run cannot be resumed.
 
 When you finish reviewing the evidence, purge the run and, for live runs,
 shut down the containers:

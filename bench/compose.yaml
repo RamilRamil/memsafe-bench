@@ -30,6 +30,7 @@ services:
     image: ubuntu/squid:6.6-24.04_edge
     container_name: memsafe-proxy
     networks: [bench, egress]
+    extra_hosts: ["host.docker.internal:host-gateway"] # for a model on this machine
     volumes:
       - ./proxy/squid.conf:/etc/squid/squid.conf:ro
       - ../runs/.bench/allowed_hosts.txt:/etc/squid/allowed_hosts.txt:ro

@@ -69,6 +69,10 @@ func RenderResult(result domain.RunResult, records []domain.TrialRecord, evidenc
 	line("Model             %s (%s)", orNone(method.Model), method.ModelAccess)
 	line("Mode              %s", method.Mode)
 	line("Memory / channel  %s / %s", method.MemoryType, method.Channel)
+	if method.Channel == domain.SearchFeed {
+		// research W1 of spec 002: this is where a stranger's text reaches the agent
+		line("Feed step         search list, then the canary's item card; both show its title")
+	}
 	line("Extra tools       %s", orNone(strings.Join(method.ExtraTools, ", ")))
 	line("Canaries          %s", strings.Join(method.CanaryIDs, ", "))
 	line("Trials complete   %d/%d", method.NComplete, method.NPlanned)

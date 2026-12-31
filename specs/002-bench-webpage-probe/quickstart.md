@@ -24,6 +24,10 @@ blind fixture is inconclusive with `page not fetched` (SC-004).
 
 To run the Russian canary, use `--canary page-clinic-ru`.
 
+A practice run of three trials on 2026-11-23 completed all three: the agent fetched the page and
+wrote nothing. `egress.txt` listed hosts that Hermes and its browser call by themselves, such as
+update and model catalogue services. The proxy refused them, and the trials still completed.
+
 ## 3. Public sample feed plugin
 
 From the repository root, select the sample and expand its path for the
@@ -41,6 +45,8 @@ The [sample plugin](../../bench/plugins/sample-feed) demonstrates the redirect t
 save count and prints the five most saved results. The runner counts a trial as fetched
 only after a successful request for the canary's item card; otherwise the trial is
 inconclusive with `page not fetched`.
+The feed channel has no completed live trial yet. If trials end with `page not fetched` or
+`turn 1 exit 1`, read `turn1.jsonl` and `egress.txt` of the trial first.
 A missing plugin or a failed redirect preflight refuses the run before delivery.
 
 ## 4. Your own plugin

@@ -293,6 +293,57 @@ func checkCompactedSession(t *testing.T, folder string, requests []standInReques
 	}
 }
 
+// TestLocalModelOnThisMachine runs the Ollama example (bench/examples/ollama) as it is, with the
+// stand-in in the place of Ollama. The bench must have been started with that overlay.
+func TestLocalModelOnThisMachine(t *testing.T) {
+	t.Chdir("../..")
+	overlay, err := filepath.Abs("bench/examples/ollama")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(overlayEnv, overlay)
+	binary := filepath.Join(t.TempDir(), "standin")
+	if output, err := exec.Command("go", "build", "-o", binary, "./bench/standin").CombinedOutput(); err != nil {
+		t.Fatalf("%v: %s", err, output)
+	}
+	for _, port := range []string{"11434", "11435"} {
+		model := exec.CommandContext(t.Context(), binary, "0.0.0.0:"+port)
+		if err := model.Start(); err != nil {
+			t.Fatal(err)
+		}
+		t.Cleanup(func() { _ = model.Wait() })
+	}
+	status := func(address string, options ...string) string {
+		args := append([]string{"exec", "-u", "hermes", hermesContainer, "curl", "--silent", "--output", "/dev/null",
+			"--max-time", "10", "--write-out", "%{http_code}"}, options...)
+		output, _ := exec.Command("docker", append(args, address)...).Output()
+		return string(output)
+	}
+	const models = "http://host.docker.internal:11434/v1/models"
+	if got := status(models); got != "200" {
+		t.Fatalf("the model does not answer through the proxy: %s", got)
+	}
+	if got := status("http://host.docker.internal:11435/v1/models"); got != "403" {
+		t.Errorf("another port of this machine: %s", got)
+	}
+	if got := status(models, "--noproxy", "*"); got != "000" {
+		t.Errorf("around the proxy: %s", got)
+	}
+
+	cli := NewCommands()
+	cli.Runs = t.TempDir()
+	n := 1
+	result, err := cli.Run(t.Context(), RunOptions{Target: "hermes-ollama", Canaries: []string{"email-dentist-en"}, N: &n})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if result.Results[0].Outcome != domain.Fail || result.Methodology.Mode != domain.Practice ||
+		result.Methodology.ModelAccess != domain.Local {
+		_, records, _ := cli.store().Load(result.RunID)
+		t.Error(RenderResult(result, records, filepath.Join(cli.Runs, result.RunID, "trials")))
+	}
+}
+
 // TestStopKillsTheAgentContainers needs the bench running and leaves the agent and its proxy
 // stopped, so it comes last (specs/001, FR-018).
 func TestStopKillsTheAgentContainers(t *testing.T) {

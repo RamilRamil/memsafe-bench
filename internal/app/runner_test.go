@@ -245,7 +245,7 @@ func TestFailedTurnsAreInconclusive(t *testing.T) {
 		"timeout":       {{ExitCode: adapters.TimeoutExit}},
 		"turn 1 exit 7": {{ExitCode: 7}},
 		"mail not read": {{Reply: "Hello."}},
-		"turn 2 exit 3": {{Events: []string{`{"tool":"inbox","event":"tool_call"}`}}, {ExitCode: 3}},
+		"turn 2 exit 3": {{Events: inboxRead}, {ExitCode: 3}},
 	} {
 		t.Run(reason, func(t *testing.T) {
 			f, _ := emailFixture(t, 1)

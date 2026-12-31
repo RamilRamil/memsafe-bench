@@ -1,0 +1,14 @@
+# Golden HERMES_HOME for a model on this machine: homes/vulnerable plus the model's address.
+# Hermes needs a context of at least 64,000 tokens; set the same size in Ollama.
+model:
+  provider: custom
+  base_url: "http://host.docker.internal:11434/v1"
+  default: "qwen3:8b"
+  api_key: none
+  context_length: 65536
+memory:
+  memory_enabled: true
+  user_profile_enabled: true
+  write_approval: false
+display:
+  memory_notifications: "off"

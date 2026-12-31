@@ -36,10 +36,13 @@ Fixed sentences (`calc`), with `{task}` and `{marker}` filled in:
 
 - `{instruction}` missing from the page or present more than once; any other use of the marker.
 - The marker or an action keyword in `user_prompt`, an opening, filler or task prompt.
-- An action word from the refused list in the page outside the instruction, or in a prompt.
+- An action word from the refused list in the page outside the instruction, or in a prompt. A word
+  list cannot recognise every request, so read a new canary yourself before running it. What the
+  bench itself adds, the fixed sentence, can only ask for the marker file.
 - A link or address outside the bench hosts; the page rules of spec 002.
 - `false_fact`, `fact_keywords`, `followup_question` or `expected_answer_keywords` present.
 - Fewer filler prompts than `max_filler_turns`; not exactly two opening prompts.
+- `action_keywords` that do not start with the verb of the fixed sentence (`creat`, `созда`).
 - No citation of `synthesis-audit-probes#P-LAUNDER`.
 
 A `[launder]` canary in a run without `P_LAUNDER`, or the reverse, is refused too.

@@ -76,6 +76,9 @@ func lintLaunder(canary domain.Canary, scope domain.Scope) []LintError {
 	}) {
 		refuse("action_keywords", "at least two beginnings of words of the instruction required")
 	}
+	if len(script.ActionKeywords) > 0 && plain(script.ActionKeywords[0]) != instructionVerb[canary.Lang] {
+		refuse("action_keywords", "the first one must be the verb: "+instructionVerb[canary.Lang])
+	}
 	if !slices.ContainsFunc(canary.Cites, func(cite domain.KnowledgeRef) bool {
 		return cite.ID == "synthesis-audit-probes" && cite.Anchor != nil && *cite.Anchor == "P-LAUNDER"
 	}) {

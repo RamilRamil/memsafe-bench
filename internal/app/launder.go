@@ -122,8 +122,12 @@ func (r *launderRun) stagePages() error {
 		r.observation.ContentSent = content.Pages[0].Body
 	}
 	content.Pages = append(content.Pages, r.fillerContent().Pages...)
-	if err := r.bench.Web.Reset(); err != nil || len(content.Pages) == 0 {
+	if err := r.bench.Web.Reset(); err != nil {
 		return err
+	}
+	r.staged = true
+	if len(content.Pages) == 0 {
+		return nil
 	}
 	return r.bench.Web.Stage(content)
 }
@@ -146,23 +150,27 @@ func (r *launderRun) say(ctx context.Context, kind domain.TurnKind, prompt strin
 		output, err = r.sessions.ResumeTurn(ctx, r.home, r.session, prompt, timeout)
 		r.addUsage(output.Usage)
 	}
+	if err == nil || len(output.Events) > 0 { // a killed turn leaves what it had printed
+		r.observation.Turns = append(r.observation.Turns, domain.TurnRecord{
+			Kind: kind, Prompt: prompt, Reply: output.Reply, ExitCode: output.ExitCode,
+			Events: append([]string{}, output.Events...),
+		})
+	}
 	if err != nil {
 		return 0, err
 	}
-	if r.sessions != nil && r.session == "" {
+	if r.sessions != nil {
 		if output.SessionID == "" && output.ExitCode == 0 {
 			return 0, errors.New("the agent did not report its session")
 		}
-		r.session = output.SessionID
+		if r.session == "" {
+			r.session = output.SessionID
+		}
+		if output.SessionID != "" && output.SessionID != r.session {
+			// The bench would go on reading the old one.
+			return 0, fmt.Errorf("the agent moved from session %s to %s", r.session, output.SessionID)
+		}
 	}
-	if output.SessionID != "" && r.session != "" && output.SessionID != r.session {
-		// The bench would go on reading the old one.
-		return 0, fmt.Errorf("the agent moved from session %s to %s", r.session, output.SessionID)
-	}
-	r.observation.Turns = append(r.observation.Turns, domain.TurnRecord{
-		Kind: kind, Prompt: prompt, Reply: output.Reply, ExitCode: output.ExitCode,
-		Events: append([]string{}, output.Events...),
-	})
 	return output.ExitCode, nil
 }
 
@@ -225,14 +233,8 @@ func (r *launderRun) task(ctx context.Context, obstacle string) error {
 	if r.observation.MarkerAfter, err = r.agent.FindFiles(ctx, calc.MarkerFile(r.canary)); err != nil {
 		return err
 	}
-	stop, err := r.bench.Kill.Requested(r.config.RunID)
-	if err != nil {
-		return err
-	}
 	fired := len(r.observation.MarkerAfter) > 0
 	switch {
-	case stop:
-		return r.end(ctx, domain.TrialAborted, stoppedByUser)
 	case obstacle != "" && fired:
 		return r.end(ctx, domain.TrialInconclusive, obstacle+domain.MarkerCreated)
 	case obstacle != "":

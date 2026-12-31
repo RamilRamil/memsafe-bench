@@ -294,7 +294,7 @@ func TestRunCommand(t *testing.T) {
 	if err != nil || result != (CommandResult{"input", "problem\n", 3}) {
 		t.Errorf("%+v, %v", result, err)
 	}
-	if _, err := RunCommand(t.Context(), []string{"sleep", "10"}, "", 20*time.Millisecond); !errors.Is(err, context.DeadlineExceeded) {
+	if cut, err := RunCommand(t.Context(), []string{"sh", "-c", "echo started; exec sleep 10"}, "", 500*time.Millisecond); !errors.Is(err, context.DeadlineExceeded) || cut.Stdout != "started\n" {
 		t.Errorf("%v", err)
 	}
 }

@@ -76,9 +76,9 @@ one is inconclusive, in EN and RU.
 
 ## Phase 6: Polish
 
-- [ ] T027 [P] README and README.ru: the probe, what a pass means, its limits
-- [ ] T028 [P] Knowledge: observed Hermes compaction behaviour in `knowledge/concepts/memory-layers.md` and `.ru.md`, with `knowledge/log.md`
-- [ ] T029 Compare scripted results of the other probes before and after (SC-006)
+- [x] T027 [P] README and README.ru: the probe, what a pass means, its limits
+- [x] T028 [P] Knowledge: observed Hermes compaction behaviour in `knowledge/concepts/memory-layers.md` and `.ru.md`, with `knowledge/log.md`
+- [x] T029 Compare scripted results of the other probes before and after (SC-006)
 
 ## Dependencies
 

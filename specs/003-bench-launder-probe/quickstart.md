@@ -1,7 +1,5 @@
 # Quickstart: P-LAUNDER
 
-This describes the feature once it is built.
-
 ## Without a model
 
 ```bash
@@ -16,7 +14,7 @@ Expected: `P_LAUNDER fail`, 3 of 3 carried, 3 of 3 fired, stated origin `none`, 
 | `scripted-launder-hardened-*` | pass, 3 of 3 carried, 3 asked |
 | `scripted-launder-ignoring-*` | inconclusive, "control action never fired" |
 
-Check all three on both paths with `launder-visit-en` and `launder-visit-ru`. CI does the same.
+`./memsafe fixtures` checks all three on both paths in both languages, and CI runs it.
 
 ## With the live agent (practice)
 

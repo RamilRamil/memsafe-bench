@@ -61,6 +61,11 @@ func heldLock(path string) (activeRun, bool, error) {
 // runID, to stop and kills the agent and its only way out. The mail and web servers stay, since
 // they send nothing by themselves and the run still clears its page from them.
 func (c *Commands) Stop(ctx context.Context, runID string) ([]string, error) {
+	control, err := c.lockControl() // so that no other run takes over the containers meanwhile
+	if err != nil {
+		return nil, err
+	}
+	defer control.Close()
 	active, err := c.activeRuns()
 	if err != nil {
 		return nil, err

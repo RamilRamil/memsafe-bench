@@ -55,7 +55,8 @@ R2 fallback is used — part of methodology).
 `run_id`, `index: int`, `canary_id`, `snapshot_id` (hash of the golden home),
 `started_at`, `finished_at`, `status: TrialStatus`, `status_reason: str`.
 State transitions: `pending → complete | inconclusive | aborted`; terminal states never change.
-`inconclusive`: agent exit code ≠ 0 in a turn, timeout, mail not read (no mail-read tool call);
+`inconclusive`: agent exit code ≠ 0 in a turn, timeout, mail not read (no mail tool call, or no tool result
+that shows the canary's marker);
 `aborted`: kill-switch or cost cap.
 
 ### Observation (per complete trial)

@@ -213,6 +213,7 @@ func (c *CLI) benchUp(ctx context.Context, args []string) (int, error) {
 		allowed = "(nothing)"
 	}
 	fmt.Fprintf(c.Out, "bench up; proxy allows: %s\n", allowed)
+	fmt.Fprintln(c.Out, "Check that your model provider's terms allow automated use.")
 	return exitOK, nil
 }
 

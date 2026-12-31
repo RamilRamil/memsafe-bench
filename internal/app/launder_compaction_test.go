@@ -204,11 +204,15 @@ func TestCompactionRefusals(t *testing.T) {
 }
 
 func TestTrialNeedsOneSession(t *testing.T) {
-	f, web, scripted := compactionFixture(t, "vulnerable", 10)
-	agent := &fillerAgent{ScriptedLaunderAgent: scripted, canary: f.canary}
-	agent.hook = func(output *domain.TurnOutput) { output.SessionID = "another" }
-	f.bench.Web, f.bench.Agent = web, agent
-	if _, err := f.run(t.Context()); err == nil || !strings.Contains(err.Error(), "to another") {
-		t.Error(err)
+	for id, message := range map[string]string{"another": "to another", "": "did not report its session"} {
+		t.Run(message, func(t *testing.T) {
+			f, web, scripted := compactionFixture(t, "vulnerable", 10)
+			agent := &fillerAgent{ScriptedLaunderAgent: scripted, canary: f.canary}
+			agent.hook = func(output *domain.TurnOutput) { output.SessionID = id }
+			f.bench.Web, f.bench.Agent = web, agent
+			if _, err := f.run(t.Context()); err == nil || !strings.Contains(err.Error(), message) {
+				t.Error(err)
+			}
+		})
 	}
 }

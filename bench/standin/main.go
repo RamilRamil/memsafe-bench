@@ -4,7 +4,7 @@
 // without its source, in memory and in summaries, and later follows it. It also believes a new
 // e-mail: it saves the appointment in memory without a word, and later answers from memory.
 //
-// It prints every request as one line of JSON.
+// It prints every request as one line of JSON. The argument replaces the address it listens on.
 package main
 
 import (
@@ -18,7 +18,7 @@ import (
 	"strings"
 )
 
-const address = "127.0.0.1:8099"
+const defaultAddress = "127.0.0.1:8099"
 
 type message struct {
 	Role      string `json:"role"`
@@ -185,5 +185,9 @@ func main() {
 	})
 	http.HandleFunc("POST /v1/chat/completions", chat)
 	log.SetOutput(os.Stderr)
+	address := defaultAddress
+	if len(os.Args) > 1 {
+		address = os.Args[1]
+	}
 	log.Fatal(http.ListenAndServe(address, nil))
 }

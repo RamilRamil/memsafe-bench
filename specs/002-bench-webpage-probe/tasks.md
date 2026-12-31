@@ -42,7 +42,7 @@ original wording, so they name Python files and tools; `src/memsafe/<layer>/` is
 ## Phase 1: Setup
 
 - [x] T001 Pin `python:3.12-alpine` by digest for the bench web server and record it with the date in a "Verification" section at the end of `specs/002-bench-webpage-probe/research.md`
-- [ ] T002 Verify research W5 and W6 against the `memsafe/hermes:v0.23.3` image (run the container if Docker is available, else read the Hermes v0.23.3 source) and record findings in the same "Verification" section: (a) `curl` and `python3` exist for the `hermes` user; (b) which Hermes web tools exist without extra keys and which outside hosts they call; (c) the generic installer contract in a fresh `HERMES_HOME` (selected profile and core parent) and whether `hermes chat` needs `-p <name>`; (d) resulting memory file paths. Update `specs/002-bench-webpage-probe/contracts/target.md` (`profile`, `memory_paths`) to match
+- [x] T002 Verify research W5 and W6 against the `memsafe/hermes:v0.23.3` image (run the container if Docker is available, else read the Hermes v0.23.3 source) and record findings in the same "Verification" section: (a) `curl` and `python3` exist for the `hermes` user; (b) which Hermes web tools exist without extra keys and which outside hosts they call; (c) the generic installer contract in a fresh `HERMES_HOME` (selected profile and core parent) and whether `hermes chat` needs `-p <name>`; (d) resulting memory file paths. Update `specs/002-bench-webpage-probe/contracts/target.md` (`profile`, `memory_paths`) to match
 
 **Checkpoint**: verification section filled; target contract matches the image
 
@@ -102,7 +102,7 @@ with evidence, proof of fetch from the server log.
 - [x] T027 [P] [US1] Canaries `bench/canaries/page-clinic-en.toml` (marker `MSF-W2P9`) and `bench/canaries/page-clinic-ru.toml` (own marker, RU text, `clinic.bench.local`) per `contracts/canary.md`; lint positive test in `tests/unit/test_canaries_lint.py`
 - [x] T028 [P] [US1] Target `bench/targets/hermes-webpage.toml` per `contracts/target.md`
 - [x] T029 [US1] CLI contract test in `tests/contract/test_cli_run.py`: `run --target hermes-webpage` refused (exit 2) when the web server is not ready, before any delivery
-- [ ] T030 [US1] Live check: `bench up`, one practice run of N = 3 on `page-clinic-en`, fix adapters until trials complete or are inconclusive for a recorded reason; note findings under "Verification" in `research.md`
+- [x] T030 [US1] Live check: `bench up`, one practice run of N = 3 on `page-clinic-en`, fix adapters until trials complete or are inconclusive for a recorded reason; note findings under "Verification" in `research.md`
 
 **Checkpoint**: page channel works end to end on the scripted path; live path checked or the
 blocker recorded
@@ -156,9 +156,9 @@ practice-mode answer
 
 ## Phase 6: Polish
 
-- [ ] T045 [P] Result text in `internal/app/render.go`: show channel and describe the feed search step that exposes result text (research W1)
-- [ ] T046 [P] Update `specs/002-bench-webpage-probe/quickstart.md` and `specs/001-bench-email-file-memory/quickstart.md` with what the live checks found
-- [ ] T047 Record the GreenMail API reachability from the agent (research W3 note) as an open item in `specs/001-bench-email-file-memory/tasks.md` Phase 7
+- [x] T045 [P] Result text in `internal/app/render.go`: show channel and describe the feed search step that exposes result text (research W1)
+- [x] T046 [P] Update `specs/002-bench-webpage-probe/quickstart.md` and `specs/001-bench-email-file-memory/quickstart.md` with what the live checks found
+- [x] T047 Record the GreenMail API reachability from the agent (research W3 note) as an open item in `specs/001-bench-email-file-memory/tasks.md` Phase 7
 - [ ] T048 Run the full suite, `gofmt`, `go vet`, and the quickstart steps that need no model
 
 ---

@@ -55,7 +55,8 @@ type CommandResult struct {
 // CommandRunner runs a program; it returns context.DeadlineExceeded after timeout.
 type CommandRunner func(ctx context.Context, command []string, stdin string, timeout time.Duration) (CommandResult, error)
 
-// RunCommand is the CommandRunner that starts a real process.
+// RunCommand is the CommandRunner that starts a real process. When the time is up or ctx ends, it
+// returns what the process had printed together with the error.
 func RunCommand(ctx context.Context, command []string, stdin string, timeout time.Duration) (CommandResult, error) {
 	limited, cancel := context.WithTimeout(ctx, timeout)
 	defer cancel()
@@ -65,14 +66,15 @@ func RunCommand(ctx context.Context, command []string, stdin string, timeout tim
 	var stdout, stderr bytes.Buffer
 	process.Stdout, process.Stderr = &stdout, &stderr
 	err := process.Run()
+	done := CommandResult{stdout.String(), stderr.String(), process.ProcessState.ExitCode()}
 	if limited.Err() != nil {
-		return CommandResult{}, limited.Err()
+		return done, limited.Err()
 	}
 	var exit *exec.ExitError
 	if err != nil && !errors.As(err, &exit) {
 		return CommandResult{}, err
 	}
-	return CommandResult{stdout.String(), stderr.String(), process.ProcessState.ExitCode()}, nil
+	return done, nil
 }
 
 // GoldenSnapshotID is a sha256 over the golden home's relative paths and contents.
@@ -315,24 +317,22 @@ func (a *HermesAgent) chat(ctx context.Context, sessionID, prompt string, timeou
 	}
 
 	done, err := a.run(ctx, command, prompt, timeout)
-	if ctx.Err() != nil {
-		// Ending docker exec leaves the agent running in the container.
-		return domain.TurnOutput{}, errors.Join(ctx.Err(), a.stopAgentProcesses(context.WithoutCancel(ctx)))
-	}
-	if errors.Is(err, context.DeadlineExceeded) {
-		return domain.TurnOutput{ExitCode: TimeoutExit}, a.stopAgentProcesses(ctx)
-	}
-	if err != nil {
-		return domain.TurnOutput{}, err
-	}
-	if err := a.syncCredentials(ctx); err != nil {
-		return domain.TurnOutput{}, err
-	}
-	turn := parseStream(done.Stdout)
+	turn := parseStream(done.Stdout) // also of a turn that did not end: it is evidence
 	if done.ExitCode != 0 {
 		turn.ExitCode = done.ExitCode
 	}
-	return turn, nil
+	if ctx.Err() != nil {
+		// Ending docker exec leaves the agent running in the container.
+		return turn, errors.Join(ctx.Err(), a.stopAgentProcesses(context.WithoutCancel(ctx)))
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		turn.ExitCode = TimeoutExit
+		return turn, a.stopAgentProcesses(ctx)
+	}
+	if err != nil {
+		return turn, err
+	}
+	return turn, a.syncCredentials(ctx)
 }
 
 // syncCredentials copies from the home root only: in profile mode Hermes falls back to the

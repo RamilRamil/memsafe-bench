@@ -134,6 +134,9 @@ func targetFile(name string) (string, error) {
 	if err != nil {
 		return "", err
 	}
+	if strings.HasPrefix(name, "scripted-") { // an overlay must not turn a fixture into a live agent
+		folders = folders[len(folders)-1:]
+	}
 	if targetNamePattern.MatchString(name) {
 		for _, folder := range folders {
 			if path := filepath.Join(folder, name+".toml"); isFile(path) {
@@ -443,26 +446,76 @@ func (c *Commands) Run(ctx context.Context, options RunOptions) (domain.RunResul
 		}
 	}
 
-	lock, err := c.lockTarget(target, options.Target)
+	lock, err := c.claim(target, options.Target, func() (string, error) {
+		config.RunID = c.unusedRunID(stamp, options.Target)
+		if err := c.store().Create(config); err != nil {
+			return "", err
+		}
+		return config.RunID, c.copyCanaries(config.RunID, paths)
+	})
 	if err != nil {
 		return none, err
 	}
 	defer lock.Close()
-	config.RunID = c.unusedRunID(stamp, options.Target)
-	bench, snapshot, err := c.buildBench(ctx, config, canaries)
+	return c.runClaimed(ctx, config, canaries, true)
+}
+
+// claim locks the target and names the run in the lock, in one step for Stop: a run that holds a
+// lock can always be asked to stop. prepare returns the run's id; its folder must exist by then.
+func (c *Commands) claim(target domain.Target, name string, prepare func() (string, error)) (*os.File, error) {
+	control, err := c.lockControl()
 	if err != nil {
-		return none, err
+		return nil, err
 	}
-	if err := bench.Store.Create(config); err != nil {
-		return none, err
+	defer control.Close()
+	lock, err := c.lockTarget(target, name)
+	if err != nil {
+		return nil, err
 	}
-	if err := c.copyCanaries(config.RunID, paths); err != nil {
-		return none, err
+	id, err := prepare()
+	if err == nil {
+		_, err = lock.WriteString(id)
 	}
-	if _, err := lock.WriteString(config.RunID); err != nil {
-		return none, err
+	if err != nil {
+		return nil, errors.Join(err, lock.Close())
 	}
-	return RunTrials(ctx, bench, config.RunID, canaries, snapshot)
+	return lock, nil
+}
+
+// lockControl waits for its turn to start or stop runs.
+func (c *Commands) lockControl() (*os.File, error) {
+	folder := filepath.Join(c.Runs, ".locks")
+	if err := os.MkdirAll(folder, 0o755); err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(filepath.Join(folder, "control"), os.O_RDWR|os.O_CREATE, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	if err := syscall.Flock(int(file.Fd()), syscall.LOCK_EX); err != nil {
+		return nil, errors.Join(err, file.Close())
+	}
+	return file, nil
+}
+
+// runClaimed builds the bench and runs the trials of a claimed run. A fresh run that cannot start
+// leaves nothing behind, unless it was stopped.
+func (c *Commands) runClaimed(ctx context.Context, config domain.RunConfig, canaries map[string]domain.Canary, fresh bool) (domain.RunResult, error) {
+	idle := Bench{Store: c.store(), Clock: c.Clock, Kill: adapters.FileKillSwitch{Root: c.Runs}}
+	building, release := idle.cancelOnKill(ctx, config.RunID)
+	bench, snapshot, err := c.buildBench(building, config, canaries)
+	release()
+	if err == nil {
+		return RunTrials(ctx, bench, config.RunID, canaries, snapshot)
+	}
+	stop, stopErr := idle.Kill.Requested(config.RunID)
+	if stop {
+		return idle.abortRun(config.RunID)
+	}
+	if fresh {
+		stopErr = errors.Join(stopErr, os.RemoveAll(filepath.Join(c.Runs, config.RunID)))
+	}
+	return domain.RunResult{}, errors.Join(err, stopErr)
 }
 
 func (c *Commands) storedCanary(runID, id string) string {
@@ -490,13 +543,6 @@ func (c *Commands) Resume(ctx context.Context, runID string) (domain.RunResult, 
 	config, _, err := c.store().Load(runID)
 	if err != nil {
 		return none, err
-	}
-	stopped, err := adapters.FileKillSwitch{Root: c.Runs}.Requested(runID)
-	if err != nil {
-		return none, err
-	}
-	if stopped {
-		return none, refusef("run %s was stopped; start a new one", runID)
 	}
 	name, err := targetOfRun(runID)
 	if err != nil {
@@ -533,19 +579,18 @@ func (c *Commands) Resume(ctx context.Context, runID string) (domain.RunResult, 
 			return none, Refused("plugin folder changed since the run started")
 		}
 	}
-	lock, err := c.lockTarget(config.Target, name)
+	lock, err := c.claim(config.Target, name, func() (string, error) {
+		stopped, err := adapters.FileKillSwitch{Root: c.Runs}.Requested(runID)
+		if stopped {
+			err = refusef("run %s was stopped; start a new one", runID)
+		}
+		return runID, err
+	})
 	if err != nil {
 		return none, err
 	}
 	defer lock.Close()
-	if _, err := lock.WriteString(runID); err != nil {
-		return none, err
-	}
-	bench, snapshot, err := c.buildBench(ctx, config, canaries)
-	if err != nil {
-		return none, err
-	}
-	return RunTrials(ctx, bench, runID, canaries, snapshot)
+	return c.runClaimed(ctx, config, canaries, false)
 }
 
 // runDocker runs docker with the caller's environment plus env; later entries win.

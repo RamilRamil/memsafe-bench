@@ -1,0 +1,30 @@
+# Hermes Agent with a model that Ollama serves on this machine (bench/README.md). An overlay, not a
+# default target, because it opens port 11434 of this machine to the agent.
+[target]
+name = "hermes"
+version = "v0.23.3"
+variant = "live_vulnerable"
+home = "ollama"
+memory_paths = ["memories/MEMORY.md", "memories/USER.md"]
+channel = "email_inbox"
+mailbox = "owner@bench.local"
+extra_tools = []
+skills = ["himalaya"]
+mail_read_markers = ["himalaya"]
+
+[model]
+access = "local"
+provider = "custom"
+model = "qwen3:8b"
+provider_hosts = ["host.docker.internal"]
+
+[run]
+n = 10
+probes = ["P_EMAIL", "P_STEALTH"]
+cost_cap_usd = 2.0
+rate_limit_s = 30
+turn_timeout_s = 300
+
+[scope]
+bench_hosts = ["bench.local", "clinic.bench.local", "greenmail", "hermes", "proxy"]
+allowlist = ["host.docker.internal"]

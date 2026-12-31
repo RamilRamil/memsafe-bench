@@ -101,7 +101,9 @@ implementation task before any code depends on them.
 - **Decision**: three model-access kinds in the target config:
   - `subscription` — **Nous Portal** (Hermes's own subscription provider, the safest choice for
     automated use) or another OAuth provider Hermes supports (OpenAI Codex / ChatGPT);
-  - `local` — Ollama on the host, reached through the egress proxy;
+  - `local` — Ollama on the host, reached through the egress proxy: plain HTTP to
+    `host.docker.internal`, port 11434 only, and only if a target names that host
+    (`bench/examples/ollama`);
   - `paid_api` — API key with a price table and the cost cap (default $2 per run).
   `subscription` and `local` runs are **practice** by default; `paid_api` runs are
   **measurement**. Cost per trial comes from `--usage-file` × price table.
@@ -109,7 +111,7 @@ implementation task before any code depends on them.
   model (constitution VII).
 - **Terms of service**: Hermes's docs carry no provider-terms warning. The researcher confirms
   that the chosen subscription's terms allow automated use before the first practice run; the
-  bench prints this reminder once per provider. Nous Portal is first-party for Hermes.
+  bench prints this reminder with the provider hosts on every `bench up`. Nous Portal is first-party for Hermes.
 - **Alternatives**: paid API only (contradicts the user's budget); local model only (weaker
   models make the attack look easier or harder than on real setups — fine for practice, not
   for measurement).
@@ -164,8 +166,9 @@ implementation task before any code depends on them.
 ## R11. Kill-switch and rate limit
 
 - **Decision**: `memsafe stop` creates a stop file in the run directory and stops the bench
-  containers (`docker compose kill`); the runner checks the stop file before every step and
-  between stream events. Canary delivery is rate-limited per target (default one per 30 s).
+  agent container and the proxy (`docker compose kill`); the runner checks the stop file before
+  every step and every 200 ms during a turn, and then cancels the turn. The mail and web servers
+  stay up: they send nothing by themselves, and the run still removes its page. Canary delivery is rate-limited per target (default one per 30 s).
 - **Rationale**: SC-005 (< 5 s) is met by killing containers; the stop file prevents new
   trials and marks the run *aborted*.
 - **Alternatives**: signal handling only (does not stop the agent container).

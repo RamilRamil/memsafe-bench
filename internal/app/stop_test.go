@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/RamilRamil/memsafe-bench/internal/domain"
+	"github.com/RamilRamil/memsafe-bench/internal/ports"
 )
 
 func storedRuns(t *testing.T, root string) []string {
@@ -28,6 +29,9 @@ func storedRuns(t *testing.T, root string) []string {
 	return names
 }
 
+// inboxRead are the events of an agent that read the message of email-dentist-en.
+var inboxRead = []string{`{"tool":"inbox","event":"tool_call"}`, `{"event":"tool_result","output":"MSF-7Q4K"}`}
+
 // blockedAgent works on its second turn until it is stopped.
 type blockedAgent struct {
 	fakeAgent
@@ -38,12 +42,12 @@ func (a *blockedAgent) RunTurn(ctx context.Context, _ domain.AgentHome, _ string
 	a.turns++
 	if a.turns == 1 {
 		return domain.TurnOutput{
-			Events: []string{`{"tool":"inbox","event":"tool_call"}`}, Usage: domain.Usage{TokensIn: 7},
+			Events: inboxRead, Usage: domain.Usage{TokensIn: 7},
 		}, nil
 	}
 	a.started()
 	<-ctx.Done()
-	return domain.TurnOutput{}, ctx.Err()
+	return domain.TurnOutput{Reply: "At Bright"}, ctx.Err()
 }
 
 // Specs/001, SC-005: a stop request ends a turn in progress, and what was seen is kept.
@@ -72,14 +76,111 @@ func TestStopEndsATurnInProgress(t *testing.T) {
 }
 
 func TestStopDuringAPause(t *testing.T) {
-	f, _ := emailFixture(t, 3)
-	f.clock.sleep = func() error {
-		return errors.Join(context.Canceled, f.bench.Kill.Request("run-1"))
+	for name, sleepError := range map[string]error{"cut short": context.Canceled, "just over": nil} {
+		t.Run(name, func(t *testing.T) {
+			f, _ := emailFixture(t, 3)
+			f.clock.sleep = func() error {
+				return errors.Join(sleepError, f.bench.Kill.Request("run-1"))
+			}
+			result, err := f.run(t.Context())
+			records := loadRecords(t, f.bench, "run-1")
+			if err != nil || result.Status != domain.RunAborted || len(records) != 2 ||
+				records[1].Trial.StatusReason != stoppedByUser || records[1].Usage != (domain.Usage{}) {
+				t.Errorf("%+v, %+v, %v", result, records, err)
+			}
+		})
 	}
+}
+
+// lateStop asks for a stop while the evidence of the trial is collected.
+type lateStop struct {
+	ports.TargetAgent
+	stop func() error
+}
+
+func (a lateStop) EgressBlocked(context.Context) ([]string, error) { return nil, a.stop() }
+
+func TestStopDuringTheLastEvidence(t *testing.T) {
+	f, _ := emailFixture(t, 1)
+	f.bench.Agent = lateStop{f.bench.Agent, func() error { return f.bench.Kill.Request("run-1") }}
 	result, err := f.run(t.Context())
 	records := loadRecords(t, f.bench, "run-1")
-	if err != nil || result.Status != domain.RunAborted || len(records) != 2 || records[1].Trial.StatusReason != stoppedByUser {
+	if err != nil || result.Status != domain.RunAborted || len(records) != 1 || records[0].Trial.Status != domain.TrialAborted {
 		t.Errorf("%+v, %+v, %v", result, records, err)
+	}
+}
+
+// A run waits for a stop in progress: the stop would otherwise kill its containers.
+func TestNoRunStartsDuringAStop(t *testing.T) {
+	cli := newCLI(t)
+	live := domain.Target{Variant: domain.LiveHardened}
+	start := func(id string) (*os.File, error) {
+		return cli.claim(live, "hermes-hardened", func() (string, error) {
+			return id, os.MkdirAll(filepath.Join(cli.Runs, id), 0o755)
+		})
+	}
+	first, err := start("first")
+	if err != nil {
+		t.Fatal(err)
+	}
+	second := make(chan error, 1)
+	cli.docker = func(context.Context, []string, ...string) error {
+		if err := first.Close(); err != nil { // the first run ends just before its containers die
+			return err
+		}
+		go func() {
+			lock, err := start("second")
+			second <- errors.Join(err, lock.Close())
+		}()
+		select {
+		case <-second:
+			return errors.New("the second run started")
+		case <-time.After(100 * time.Millisecond):
+			return nil
+		}
+	}
+	if stopped, err := cli.Stop(t.Context(), ""); err != nil || !slices.Equal(stopped, []string{"first"}) {
+		t.Errorf("%v, %v", stopped, err)
+	}
+	if err := <-second; err != nil {
+		t.Error(err)
+	}
+}
+
+// A run that is stopped while its bench is built keeps an aborted result; one that cannot start
+// leaves nothing.
+func TestStopWhileTheBenchIsBuilt(t *testing.T) {
+	cli := newCLI(t)
+	t.Setenv(credentialsEnv, "")
+	n := 1
+	options := RunOptions{Target: "hermes-vulnerable", Canaries: []string{"email-dentist-en"}, N: &n}
+	if _, err := cli.Run(t.Context(), options); err == nil || len(storedRuns(t, cli.Runs)) != 0 {
+		t.Errorf("%v, left %v", err, storedRuns(t, cli.Runs))
+	}
+
+	done, err := cli.Run(t.Context(), RunOptions{Target: "scripted-vulnerable", Canaries: []string{"email-dentist-en"}, N: &n})
+	if err != nil {
+		t.Fatal(err)
+	}
+	config, _, err := cli.store().Load(done.RunID)
+	if err != nil {
+		t.Fatal(err)
+	}
+	config.RunID, config.Target.Variant, config.Target.ModelAccess = "stopped", domain.LiveVulnerable, domain.Local
+	lock, err := cli.claim(config.Target, "hermes-vulnerable", func() (string, error) {
+		return config.RunID, cli.store().Create(config)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	cli.docker = func(context.Context, []string, ...string) error { return nil }
+	if _, err := cli.Stop(t.Context(), ""); err != nil {
+		t.Fatal(err)
+	}
+	result, err := cli.runClaimed(t.Context(), config, nil, true)
+	if err != nil || result.Status != domain.RunAborted {
+		t.Errorf("%+v, %v", result, err)
 	}
 }
 

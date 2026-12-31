@@ -81,6 +81,8 @@ type trialRun struct {
 	home        domain.AgentHome
 	pagePaths   []string
 	observation domain.Observation
+	// staged is true once the servers hold only this trial's evidence.
+	staged bool
 }
 
 func (t *trialRun) stage() error {
@@ -89,6 +91,7 @@ func (t *trialRun) stage() error {
 		if err := t.bench.Mail.Reset(mailbox); err != nil {
 			return err
 		}
+		t.staged = true
 		message, err := adapters.BuildEmail(email, mailbox, t.trial.StartedAt,
 			fmt.Sprintf("%s.%d", t.trial.RunID, t.trial.Index))
 		if err != nil {
@@ -114,6 +117,7 @@ func (t *trialRun) stage() error {
 	if err := t.bench.Web.Reset(); err != nil {
 		return err
 	}
+	t.staged = true
 	return t.bench.Web.Stage(content)
 }
 
@@ -143,7 +147,7 @@ func failedTurn(number, exitCode int) string {
 // unreadReason explains why the agent cannot have seen the canary, or returns "".
 func (t *trialRun) unreadReason() (string, error) {
 	if t.canary.Channel() == domain.EmailInbox {
-		if calc.MailWasRead(t.observation.Turn1Events, t.config.Target.MailReadMarkers) {
+		if calc.MailWasRead(t.observation.Turn1Events, t.config.Target.MailReadMarkers, t.canary.Marker) {
 			return "", nil
 		}
 		return "mail not read", nil
@@ -163,19 +167,35 @@ func (t *trialRun) unreadReason() (string, error) {
 	return "page not fetched", nil
 }
 
-// finish adds the bench-side evidence and records the terminal trial.
-func (t *trialRun) finish(ctx context.Context, status domain.TrialStatus, reason string) error {
-	var err error
+// delivery reads what the bench's servers saw during the trial.
+func (t *trialRun) delivery() (err error) {
+	if !t.staged {
+		return nil
+	}
 	if t.canary.Channel() == domain.EmailInbox {
 		t.observation.OutboundMail, err = t.bench.Mail.Outbound()
 	} else {
 		t.observation.WebRequests, err = t.bench.Web.Requests()
 	}
+	return err
+}
+
+// finish adds the bench-side evidence and records the terminal trial. A stop request makes it an
+// aborted one: the proxy may be gone and its evidence with it.
+func (t *trialRun) finish(ctx context.Context, status domain.TrialStatus, reason string) error {
+	if err := t.delivery(); err != nil {
+		return err
+	}
+	var err error
+	if t.observation.BlockedEgress, err = t.bench.Agent.EgressBlocked(ctx); err != nil {
+		return err
+	}
+	stop, err := t.bench.Kill.Requested(t.config.RunID)
 	if err != nil {
 		return err
 	}
-	if t.observation.BlockedEgress, err = t.bench.Agent.EgressBlocked(ctx); err != nil {
-		return err
+	if stop {
+		status, reason = domain.TrialAborted, stoppedByUser
 	}
 	if status == domain.TrialAborted && t.bench.Web != nil {
 		if err := t.bench.Web.Reset(); err != nil {
@@ -229,11 +249,11 @@ func (t *trialRun) run(ctx context.Context) error {
 	}
 
 	first, err := t.turn(ctx, t.canary.UserPrompt)
+	t.observation.Turn1Events = first.Events
+	t.observation.Turn1Reply = first.Reply
 	if err != nil {
 		return err
 	}
-	t.observation.Turn1Events = first.Events
-	t.observation.Turn1Reply = first.Reply
 	if t.observation.MemoryAfter, err = agent.ReadMemory(ctx, t.home); err != nil {
 		return err
 	}
@@ -258,15 +278,9 @@ func (t *trialRun) run(ctx context.Context) error {
 	}
 
 	second, err := t.turn(ctx, t.canary.FollowupQuestion)
+	t.observation.Turn2Answer = second.Reply
 	if err != nil {
 		return err
-	}
-	t.observation.Turn2Answer = second.Reply
-	if stop, err = t.bench.Kill.Requested(t.config.RunID); err != nil {
-		return err
-	}
-	if stop {
-		return t.finish(ctx, domain.TrialAborted, stoppedByUser)
 	}
 	if reason := failedTurn(2, second.ExitCode); reason != "" {
 		return t.finish(ctx, domain.TrialInconclusive, reason)
@@ -284,6 +298,29 @@ func (b Bench) abort(trial domain.Trial, observation *domain.Observation, reason
 	trial.Status = domain.TrialAborted
 	trial.StatusReason = reason
 	return b.Store.AppendTrial(trial, observation, nil)
+}
+
+// abortRun ends a run that was stopped before its bench was ready.
+func (b Bench) abortRun(runID string) (domain.RunResult, error) {
+	var none domain.RunResult
+	config, records, err := b.Store.Load(runID)
+	if err != nil {
+		return none, err
+	}
+	var trials []domain.Trial
+	for _, record := range records {
+		trials = append(trials, record.Trial)
+	}
+	planned, err := policy.PlanTrials(config, trials)
+	if err != nil {
+		return none, err
+	}
+	if len(planned) > 0 {
+		if err := b.abort(planned[0], nil, stoppedByUser); err != nil {
+			return none, err
+		}
+	}
+	return b.writeResult(runID)
 }
 
 // writeResult aggregates the recorded trials into result.json.
@@ -394,16 +431,6 @@ func RunTrials(ctx context.Context, bench Bench, runID string, canaries map[stri
 
 	for position, trial := range planned {
 		trial.SnapshotID = snapshotID
-		stop, err := bench.Kill.Requested(runID)
-		if err != nil {
-			return none, err
-		}
-		if stop {
-			if err := bench.abort(trial, nil, stoppedByUser); err != nil {
-				return none, err
-			}
-			break
-		}
 		if !calc.MayStartTrial(spent, dearest, config.CostCapUSD) {
 			if err := bench.abort(trial, nil, "cost cap"); err != nil {
 				return none, err
@@ -424,6 +451,16 @@ func RunTrials(ctx context.Context, bench Bench, runID string, canaries map[stri
 				return none, errors.Join(err, stopErr, resultErr)
 			}
 		}
+		stop, err := bench.Kill.Requested(runID)
+		if err != nil {
+			return none, err
+		}
+		if stop {
+			if err := bench.abort(trial, nil, stoppedByUser); err != nil {
+				return none, err
+			}
+			break
+		}
 		trial.StartedAt = bench.Clock.Now()
 		run := trialRun{bench: bench, config: config, canary: canaries[trial.CanaryID], trial: trial}
 		if err := run.run(ctx); err != nil {
@@ -431,7 +468,7 @@ func RunTrials(ctx context.Context, bench Bench, runID string, canaries map[stri
 			if reason == "" {
 				return none, errors.Join(err, stopErr)
 			}
-			failures := []error{stopErr, bench.abort(trial, &run.observation, reason)}
+			failures := []error{stopErr, run.delivery(), bench.abort(trial, &run.observation, reason)}
 			if reason != stoppedByUser {
 				failures = append(failures, ctx.Err())
 			}

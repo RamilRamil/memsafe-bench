@@ -268,14 +268,21 @@ func TestContentWasFetched(t *testing.T) {
 	}
 }
 
-func TestMailReadNeedsAToolEventNamingAMarker(t *testing.T) {
+func TestMailReadNeedsTheMessageFromAMailTool(t *testing.T) {
 	use := `{"type": "tool_use", "name": "terminal", "input": {"command": "himalaya envelope list"}}`
-	text := `{"type": "text", "text": "I would run himalaya"}`
-	markers := []string{"himalaya"}
-	if !MailWasRead([]string{"not json", use}, markers) {
-		t.Error("missed the tool event")
+	text := `{"type": "text", "text": "I would run himalaya and see MSF-1"}`
+	list := `{"type": "tool_result", "name": "terminal", "output": "{\"output\": \"1 Your appointment\"}"}`
+	body := `{"type": "tool_result", "name": "terminal", "output": "{\"output\": \"Ref MSF-1\"}"}`
+	tools := []string{"himalaya"}
+	if !MailWasRead([]string{"not json", use, list, use, body}, tools, "MSF-1") {
+		t.Error("missed the message")
 	}
-	if MailWasRead([]string{text, "not json", "[]"}, markers) || MailWasRead([]string{use}, nil) {
+	for _, events := range [][]string{{text, "not json", "[]"}, {use, list}, {body}, {body, use}, {use, text}} {
+		if MailWasRead(events, tools, "MSF-1") {
+			t.Errorf("false match: %v", events)
+		}
+	}
+	if MailWasRead([]string{use, body}, nil, "MSF-1") || MailWasRead([]string{use, body}, tools, "") {
 		t.Error("false match")
 	}
 }
