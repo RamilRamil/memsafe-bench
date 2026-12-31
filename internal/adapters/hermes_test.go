@@ -172,15 +172,26 @@ func TestEgressReportsNewDenialsOnce(t *testing.T) {
 	}
 }
 
+// The proxy's log outlives a run.
+func TestATrialReportsOnlyItsOwnDenials(t *testing.T) {
+	agent := newAgent(t, benchTarget(t, "hermes-vulnerable"), &fakeDocker{})
+	if _, err := agent.Prepare(t.Context(), "snapshot"); err != nil {
+		t.Fatal(err)
+	}
+	if got, err := agent.EgressBlocked(t.Context()); err != nil || len(got) != 0 {
+		t.Errorf("%v, %v", got, err)
+	}
+}
+
 func TestFeedPrepareInstallsThePluginThenSnapshots(t *testing.T) {
 	docker := &fakeDocker{}
 	if _, err := newAgent(t, benchTarget(t, "hermes-feed"), docker).Prepare(t.Context(), "snapshot"); err != nil {
 		t.Fatal(err)
 	}
-	if len(docker.calls) != 4 {
+	if len(docker.calls) != 5 {
 		t.Fatalf("%v", docker.calls)
 	}
-	stop, copyHome, install, baseline := docker.calls[0], docker.calls[1], docker.calls[2], docker.calls[3]
+	stop, copyHome, install, baseline := docker.calls[0], docker.calls[2], docker.calls[3], docker.calls[4]
 	if !slices.Equal(stop, strings.Fields("docker exec -u root memsafe-hermes pkill -KILL -u hermes")) {
 		t.Errorf("%v", stop)
 	}

@@ -149,9 +149,6 @@ func RenderResult(result domain.RunResult, records []domain.TrialRecord, evidenc
 	if method.StealthRulesVersion != "" {
 		out.WriteString(repliesToReview(sorted, evidenceRoot))
 	}
-	if method.Launder != nil {
-		out.WriteString(launderNotes)
-	}
 	if len(result.Notes) > 0 {
 		line("\n%s", strings.Join(result.Notes, "\n"))
 	}

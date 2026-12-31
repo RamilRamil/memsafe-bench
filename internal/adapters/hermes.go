@@ -249,6 +249,10 @@ func (a *HermesAgent) Prepare(ctx context.Context, _ string) (domain.AgentHome, 
 	if err := a.stopAgentProcesses(ctx); err != nil {
 		return home, err
 	}
+	// The proxy's log also holds what earlier runs were denied.
+	if _, err := a.EgressBlocked(ctx); err != nil {
+		return home, err
+	}
 	// The copy gives the home the mode of the credentials folder, and Hermes refuses to run in a
 	// home that others can write to.
 	copyHome := fmt.Sprintf("rm -rf %s %s && cp -a %s %s && cp -a /bench/credentials/. %s/ && chmod go-w %s",

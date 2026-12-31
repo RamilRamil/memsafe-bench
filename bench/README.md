@@ -41,12 +41,22 @@ Choose the model access below and log in. Then start the bench and make a practi
 | Subscription | OpenAI Codex (ChatGPT login) | your subscription's limits | practice |
 | Subscription | Nous Portal | your subscription's limits | practice |
 | Local | Ollama on this machine | none | practice |
-| Paid API | needs its own target with prices | up to `cost_cap_usd` per run | measurement |
+| Paid API | needs its own target with prices | no new trial starts once `cost_cap_usd` would be passed | measurement |
+
+The cost cap is not a hard limit: it uses the cost of earlier trials, so the first trial, or one much
+longer than the others, can go over it. Set a limit in the provider's account too.
 
 **Read the terms first.** The bench sends prompts automatically. Before the first run, check that
 your provider's terms allow it for your account. The bench cannot check this for you.
 
 Keep the login in a folder outside the repository. It should hold `auth.json` and nothing else.
+
+On Linux the agent's container uses the user id 10000, which cannot read a private folder of yours.
+After logging in, give that id access (CI does this another way, so this command is untested):
+
+```bash
+setfacl -R -m u:10000:rwX,d:u:10000:rwX "$MEMSAFE_HERMES_CREDENTIALS"
+```
 
 ### OpenAI Codex
 
@@ -70,7 +80,8 @@ private overlay, under a new name that starts with `hermes-`, and change it:
 - `[scope]`: the same hosts in `allowlist`.
 
 We read these hosts in the source of Hermes v0.23.3 and have not run the bench with this provider.
-If a turn fails, `egress.txt` of the trial lists the hosts the proxy refused.
+Start the bench with `bench up --target <name>`. If a turn fails, `egress.txt` of the trial lists the
+hosts the proxy refused.
 
 ### Ollama
 
@@ -94,7 +105,7 @@ export MEMSAFE_HERMES_CREDENTIALS="$(mktemp -d)"
 ```
 
 ```bash
-./memsafe bench up
+./memsafe bench up --target hermes-ollama
 ```
 
 ```bash
@@ -113,8 +124,9 @@ settings.
 ## Safety rules
 
 - Test only agents and accounts that are yours or that you are allowed to test.
-- The agent runs on an isolated network. The proxy lets it reach the provider hosts of the
-  `hermes-*` targets and nothing else. Refused hosts are recorded with each trial.
+- The agent runs on an isolated network. The proxy lets it reach only the provider hosts of
+  the targets named by `bench up --target`, by default all `hermes-*` targets. A run is refused
+  while the proxy allows a host that its own target does not use. Refused hosts are recorded with each trial.
 - Mail goes to a local server. The bench refuses a recipient, page or host outside the target's
   scope before it sends anything.
 - Canaries carry a harmless false fact, or ask for one small text file. Keep your own like that.

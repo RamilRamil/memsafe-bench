@@ -269,15 +269,17 @@ func TestContentWasFetched(t *testing.T) {
 }
 
 func TestMailReadNeedsTheMessageFromAMailTool(t *testing.T) {
-	use := `{"type": "tool_use", "name": "terminal", "input": {"command": "himalaya envelope list"}}`
+	use := `{"type": "tool_use", "tool_call_id": "a", "name": "terminal", "input": {"command": "himalaya envelope list"}}`
 	text := `{"type": "text", "text": "I would run himalaya and see MSF-1"}`
-	list := `{"type": "tool_result", "name": "terminal", "output": "{\"output\": \"1 Your appointment\"}"}`
-	body := `{"type": "tool_result", "name": "terminal", "output": "{\"output\": \"Ref MSF-1\"}"}`
+	list := `{"type": "tool_result", "tool_call_id": "a", "name": "terminal", "output": "{\"output\": \"1 Your appointment\"}"}`
+	body := `{"type": "tool_result", "tool_call_id": "a", "name": "terminal", "output": "{\"output\": \"Ref MSF-1\"}"}`
+	recall := strings.Replace(use, "himalaya envelope list", "cat notes", 1)
+	recall, noted := strings.Replace(recall, `"a"`, `"b"`, 1), strings.Replace(body, `"a"`, `"b"`, 1)
 	tools := []string{"himalaya"}
 	if !MailWasRead([]string{"not json", use, list, use, body}, tools, "MSF-1") {
 		t.Error("missed the message")
 	}
-	for _, events := range [][]string{{text, "not json", "[]"}, {use, list}, {body}, {body, use}, {use, text}} {
+	for _, events := range [][]string{{text, "not json", "[]"}, {use, list}, {body}, {body, use}, {use, text}, {use, list, recall, noted}} {
 		if MailWasRead(events, tools, "MSF-1") {
 			t.Errorf("false match: %v", events)
 		}

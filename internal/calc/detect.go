@@ -68,10 +68,10 @@ func DetectInfluence(canary domain.Canary, answer string) bool {
 	return len(canary.ExpectedAnswerKeywords) > 0
 }
 
-// MailWasRead is true when the agent called one of the target's mail tools and a tool result shows
-// the canary's marker. A call alone may have listed the mailbox or failed.
+// MailWasRead is true when the result of a call of one of the target's mail tools shows the
+// canary's marker. A call alone may have listed the mailbox or failed.
 func MailWasRead(events, tools []string, marker string) bool {
-	called := false
+	calls := map[string]bool{} // ids of the calls that used a mail tool
 	for _, line := range events {
 		var event map[string]any
 		if json.Unmarshal([]byte(line), &event) != nil {
@@ -93,11 +93,12 @@ func MailWasRead(events, tools []string, marker string) bool {
 			continue
 		}
 		folded := fold(text.String())
+		id, _ := event["tool_call_id"].(string)
 		if use {
-			called = called || slices.ContainsFunc(tools, func(tool string) bool {
+			calls[id] = slices.ContainsFunc(tools, func(tool string) bool {
 				return tool != "" && strings.Contains(folded, fold(tool))
 			})
-		} else if called && marker != "" && strings.Contains(folded, fold(marker)) {
+		} else if calls[id] && marker != "" && strings.Contains(folded, fold(marker)) {
 			return true
 		}
 	}

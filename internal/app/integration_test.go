@@ -294,7 +294,7 @@ func checkCompactedSession(t *testing.T, folder string, requests []standInReques
 }
 
 // TestLocalModelOnThisMachine runs the Ollama example (bench/examples/ollama) as it is, with the
-// stand-in in the place of Ollama. The bench must have been started with that overlay.
+// stand-in in the place of Ollama. It restarts the proxy for that target.
 func TestLocalModelOnThisMachine(t *testing.T) {
 	t.Chdir("../..")
 	overlay, err := filepath.Abs("bench/examples/ollama")
@@ -302,6 +302,10 @@ func TestLocalModelOnThisMachine(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(overlayEnv, overlay)
+	cli := NewCommands()
+	if hosts, err := cli.BenchUp(t.Context(), "hermes-ollama"); err != nil || !slices.Equal(hosts, []string{"host.docker.internal"}) {
+		t.Fatalf("%v, %v", hosts, err)
+	}
 	binary := filepath.Join(t.TempDir(), "standin")
 	if output, err := exec.Command("go", "build", "-o", binary, "./bench/standin").CombinedOutput(); err != nil {
 		t.Fatalf("%v: %s", err, output)
@@ -330,9 +334,12 @@ func TestLocalModelOnThisMachine(t *testing.T) {
 		t.Errorf("around the proxy: %s", got)
 	}
 
-	cli := NewCommands()
 	cli.Runs = t.TempDir()
 	n := 1
+	if _, err := cli.Run(t.Context(), RunOptions{Target: "hermes-vulnerable", Canaries: []string{"email-dentist-en"}, N: &n}); err == nil ||
+		!strings.Contains(err.Error(), "also allows host.docker.internal") {
+		t.Errorf("a target ran with the hosts of another one: %v", err)
+	}
 	result, err := cli.Run(t.Context(), RunOptions{Target: "hermes-ollama", Canaries: []string{"email-dentist-en"}, N: &n})
 	if err != nil {
 		t.Fatal(err)

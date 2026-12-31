@@ -261,6 +261,23 @@ func TestFailedTurnsAreInconclusive(t *testing.T) {
 	}
 }
 
+// What the agent did and cost is kept when the bench fails after it; resume goes on from there.
+func TestABenchErrorKeepsTheTrial(t *testing.T) {
+	f, _ := emailFixture(t, 2)
+	broken := errors.New("broken pipe")
+	f.bench.Agent = &fakeAgent{turn: func(int) (domain.TurnOutput, error) {
+		return domain.TurnOutput{Events: inboxRead, Usage: domain.Usage{TokensIn: 5}}, broken
+	}}
+	if _, err := f.run(t.Context()); !errors.Is(err, broken) {
+		t.Errorf("%v", err)
+	}
+	records := loadRecords(t, f.bench, "run-1")
+	if len(records) != 1 || records[0].Trial.Status != domain.TrialInconclusive ||
+		records[0].Trial.StatusReason != "bench error" || records[0].Usage.TokensIn != 5 {
+		t.Errorf("%+v", records)
+	}
+}
+
 func TestCostCapStopsTheRun(t *testing.T) {
 	f := newFixture(t, "scripted-vulnerable", "email-dentist-en", 5, func(config *domain.RunConfig) {
 		config.Target.Variant = domain.LiveVulnerable

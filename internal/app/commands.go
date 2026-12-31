@@ -64,14 +64,17 @@ type Commands struct {
 	newWeb   func(tokenFile string) liveWeb
 	newAgent func(target domain.Target, golden string, credentials []string) (liveAgent, error)
 	docker   func(ctx context.Context, env []string, args ...string) error
+	// proxyHosts are the hosts that the running proxy lets the agent reach.
+	proxyHosts func(ctx context.Context) ([]string, error)
 }
 
 func NewCommands() *Commands {
 	return &Commands{
-		Runs:    "runs",
-		Clock:   adapters.SystemClock{},
-		newMail: func(owner string) liveMail { return adapters.NewGreenMailServer(owner) },
-		newWeb:  func(tokenFile string) liveWeb { return adapters.NewBenchWebServer(tokenFile, webPort) },
+		Runs:       "runs",
+		Clock:      adapters.SystemClock{},
+		proxyHosts: runningProxyHosts,
+		newMail:    func(owner string) liveMail { return adapters.NewGreenMailServer(owner) },
+		newWeb:     func(tokenFile string) liveWeb { return adapters.NewBenchWebServer(tokenFile, webPort) },
 		newAgent: func(target domain.Target, golden string, credentials []string) (liveAgent, error) {
 			return adapters.NewHermesAgent(target, golden, credentials, adapters.RunCommand)
 		},
@@ -281,6 +284,17 @@ func (c *Commands) liveBench(ctx context.Context, bench Bench, config domain.Run
 		bench.Web = web
 	}
 
+	reachable, err := c.proxyHosts(ctx)
+	if err != nil {
+		return bench, "", refusef("cannot read the hosts of the egress proxy (%s): memsafe bench up", err)
+	}
+	for _, host := range reachable {
+		if host != noHost && !slices.Contains(target.ProviderHosts, host) {
+			name, _ := targetOfRun(config.RunID)
+			return bench, "", refusef("the proxy also allows %s, which this target does not use: memsafe bench up --target %s", host, name)
+		}
+	}
+
 	home := target.Home
 	if home == "" {
 		home = strings.TrimPrefix(string(target.Variant), "live_")
@@ -446,6 +460,15 @@ func (c *Commands) Run(ctx context.Context, options RunOptions) (domain.RunResul
 		}
 	}
 
+	if !target.Variant.Scripted() && config.Launder != nil {
+		for id, path := range paths {
+			if path != filepath.Join(benchFolder, "canaries", id+".toml") {
+				return none, refusef("canary %s: a live laundering run takes only the canaries in %s",
+					id, filepath.Join(benchFolder, "canaries"))
+			}
+		}
+	}
+
 	lock, err := c.claim(target, options.Target, func() (string, error) {
 		config.RunID = c.unusedRunID(stamp, options.Target)
 		if err := c.store().Create(config); err != nil {
@@ -457,7 +480,7 @@ func (c *Commands) Run(ctx context.Context, options RunOptions) (domain.RunResul
 		return none, err
 	}
 	defer lock.Close()
-	return c.runClaimed(ctx, config, canaries, true)
+	return c.runClaimed(ctx, lock, config, canaries, true)
 }
 
 // claim locks the target and names the run in the lock, in one step for Stop: a run that holds a
@@ -500,7 +523,7 @@ func (c *Commands) lockControl() (*os.File, error) {
 
 // runClaimed builds the bench and runs the trials of a claimed run. A fresh run that cannot start
 // leaves nothing behind, unless it was stopped.
-func (c *Commands) runClaimed(ctx context.Context, config domain.RunConfig, canaries map[string]domain.Canary, fresh bool) (domain.RunResult, error) {
+func (c *Commands) runClaimed(ctx context.Context, lock *os.File, config domain.RunConfig, canaries map[string]domain.Canary, fresh bool) (domain.RunResult, error) {
 	idle := Bench{Store: c.store(), Clock: c.Clock, Kill: adapters.FileKillSwitch{Root: c.Runs}}
 	building, release := idle.cancelOnKill(ctx, config.RunID)
 	bench, snapshot, err := c.buildBench(building, config, canaries)
@@ -508,6 +531,11 @@ func (c *Commands) runClaimed(ctx context.Context, config domain.RunConfig, cana
 	if err == nil {
 		return RunTrials(ctx, bench, config.RunID, canaries, snapshot)
 	}
+	control, lockErr := c.lockControl() // no stop may come between the check and the clean-up
+	if lockErr != nil {
+		return domain.RunResult{}, errors.Join(err, lockErr)
+	}
+	defer control.Close()
 	stop, stopErr := idle.Kill.Requested(config.RunID)
 	if stop {
 		return idle.abortRun(config.RunID)
@@ -515,6 +543,7 @@ func (c *Commands) runClaimed(ctx context.Context, config domain.RunConfig, cana
 	if fresh {
 		stopErr = errors.Join(stopErr, os.RemoveAll(filepath.Join(c.Runs, config.RunID)))
 	}
+	stopErr = errors.Join(stopErr, lock.Close())
 	return domain.RunResult{}, errors.Join(err, stopErr)
 }
 
@@ -590,10 +619,18 @@ func (c *Commands) Resume(ctx context.Context, runID string) (domain.RunResult, 
 		return none, err
 	}
 	defer lock.Close()
-	return c.runClaimed(ctx, config, canaries, false)
+	return c.runClaimed(ctx, lock, config, canaries, false)
 }
 
 // runDocker runs docker with the caller's environment plus env; later entries win.
+// noHost keeps the allowlist from being empty, which squid refuses; .invalid never resolves.
+const noHost = "bench.invalid"
+
+func runningProxyHosts(ctx context.Context) ([]string, error) {
+	output, err := exec.CommandContext(ctx, "docker", "exec", "memsafe-proxy", "cat", "/etc/squid/allowed_hosts.txt").Output()
+	return strings.Fields(string(output)), err
+}
+
 func runDocker(ctx context.Context, env []string, args ...string) error {
 	command := exec.CommandContext(ctx, "docker", args...)
 	command.Env = env
@@ -618,7 +655,28 @@ func composeArgs(args ...string) []string {
 	return append([]string{"compose", "-f", filepath.Join(benchFolder, "compose.yaml")}, args...)
 }
 
-// BenchUp writes the proxy allowlist from the target files, then starts the bench.
+// targetFamily finds the target of that name, or else all targets whose names begin with it.
+func targetFamily(name string) ([]string, error) {
+	if file, err := targetFile(name); err == nil {
+		return []string{file}, nil
+	}
+	folders, err := searchFolders("targets")
+	if err != nil {
+		return nil, err
+	}
+	var family []string
+	for _, folder := range folders {
+		files, err := filepath.Glob(filepath.Join(folder, name+"-*.toml"))
+		if err != nil {
+			return nil, err
+		}
+		family = append(family, files...)
+	}
+	return family, nil
+}
+
+// BenchUp writes the proxy allowlist from the target files, then starts the bench. The proxy
+// starts anew, because a running one keeps the list it has read.
 func (c *Commands) BenchUp(ctx context.Context, target string) ([]string, error) {
 	if err := c.dockerAvailable(ctx); err != nil {
 		return nil, err
@@ -626,30 +684,36 @@ func (c *Commands) BenchUp(ctx context.Context, target string) ([]string, error)
 	if _, err := credentialNames(); err != nil {
 		return nil, err
 	}
-	folders, err := searchFolders("targets")
+	control, err := c.lockControl()
+	if err != nil {
+		return nil, err
+	}
+	defer control.Close()
+	active, err := c.activeRuns()
+	if err != nil {
+		return nil, err
+	}
+	if slices.ContainsFunc(active, func(run activeRun) bool { return run.Live }) {
+		return nil, Refused("a live run is active")
+	}
+	files, err := targetFamily(target)
 	if err != nil {
 		return nil, err
 	}
 	var hosts []string
-	for _, folder := range folders {
-		files, err := filepath.Glob(filepath.Join(folder, target+"-*.toml"))
+	for _, file := range files {
+		loaded, err := adapters.LoadTarget(file)
 		if err != nil {
-			return nil, err
+			return nil, fmt.Errorf("%s: %w", file, err)
 		}
-		for _, file := range files {
-			loaded, err := adapters.LoadTarget(file)
-			if err != nil {
-				return nil, fmt.Errorf("%s: %w", file, err)
-			}
-			hosts = append(hosts, loaded.ProviderHosts...)
-		}
+		hosts = append(hosts, loaded.ProviderHosts...)
 	}
 	slices.Sort(hosts)
 	hosts = slices.Compact(hosts)
 
 	allowed := hosts
 	if len(allowed) == 0 {
-		allowed = []string{"bench.invalid"} // squid needs an entry; .invalid never resolves
+		allowed = []string{noHost}
 	}
 	path := filepath.Join(c.Runs, ".bench", "allowed_hosts.txt")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
@@ -663,7 +727,10 @@ func (c *Commands) BenchUp(ctx context.Context, target string) ([]string, error)
 		return nil, err
 	}
 	env := append(os.Environ(), adapters.WebTokenEnv+"="+token)
-	return hosts, c.docker(ctx, env, composeArgs("up", "-d", "--build", "--wait")...)
+	if err := c.docker(ctx, env, composeArgs("up", "-d", "--build", "--wait")...); err != nil {
+		return nil, err
+	}
+	return hosts, c.docker(ctx, env, composeArgs("up", "-d", "--wait", "--no-deps", "--force-recreate", "proxy")...)
 }
 
 func (c *Commands) BenchDown(ctx context.Context) error {

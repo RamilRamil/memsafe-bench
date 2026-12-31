@@ -178,7 +178,7 @@ func TestStopWhileTheBenchIsBuilt(t *testing.T) {
 	if _, err := cli.Stop(t.Context(), ""); err != nil {
 		t.Fatal(err)
 	}
-	result, err := cli.runClaimed(t.Context(), config, nil, true)
+	result, err := cli.runClaimed(t.Context(), lock, config, nil, true)
 	if err != nil || result.Status != domain.RunAborted {
 		t.Errorf("%+v, %v", result, err)
 	}

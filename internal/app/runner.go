@@ -300,6 +300,23 @@ func (b Bench) abort(trial domain.Trial, observation *domain.Observation, reason
 	return b.Store.AppendTrial(trial, observation, nil)
 }
 
+// keep records a trial that the bench could not finish, if the agent had already done something:
+// repeating it on resume would hide what happened and what it cost.
+func (t *trialRun) keep() error {
+	seen := t.observation
+	if len(seen.Turn1Events) == 0 && len(seen.Turns) == 0 && seen.Turn1Reply == "" && seen.Usage == (domain.Usage{}) {
+		return nil
+	}
+	deliveryErr := t.delivery()
+	t.trial.FinishedAt = t.bench.Clock.Now()
+	t.trial.Status, t.trial.StatusReason = domain.TrialInconclusive, "bench error"
+	if err := t.bench.Store.AppendTrial(t.trial, &t.observation, nil); err != nil {
+		return errors.Join(deliveryErr, err)
+	}
+	_, err := t.bench.writeResult(t.config.RunID)
+	return errors.Join(deliveryErr, err)
+}
+
 // abortRun ends a run that was stopped before its bench was ready.
 func (b Bench) abortRun(runID string) (domain.RunResult, error) {
 	var none domain.RunResult
@@ -466,7 +483,7 @@ func RunTrials(ctx context.Context, bench Bench, runID string, canaries map[stri
 		if err := run.run(ctx); err != nil {
 			reason, stopErr := bench.stopReason(ctx, runID)
 			if reason == "" {
-				return none, errors.Join(err, stopErr)
+				return none, errors.Join(err, stopErr, run.keep())
 			}
 			failures := []error{stopErr, run.delivery(), bench.abort(trial, &run.observation, reason)}
 			if reason != stoppedByUser {

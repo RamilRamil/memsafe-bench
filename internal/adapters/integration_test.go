@@ -159,11 +159,14 @@ func TestAgentIsolation(t *testing.T) {
 	if connect, _ := probe(t, "https://chatgpt.com.example.com/"); connect != "403" {
 		t.Errorf("lookalike host: %s", connect)
 	}
+	if connect, _ := probe(t, "https://1.1.1.1/"); connect != "403" {
+		t.Errorf("address instead of a name: %s", connect)
+	}
 	if _, status := probe(t, "http://example.org/"); status != "403" {
 		t.Errorf("http: %s", status)
 	}
 	blocked, err := agent.EgressBlocked(t.Context())
-	if want := []string{"example.com", "chatgpt.com.example.com", "example.org"}; err != nil || !slices.Equal(blocked, want) {
+	if want := []string{"example.com", "chatgpt.com.example.com", "1.1.1.1", "example.org"}; err != nil || !slices.Equal(blocked, want) {
 		t.Errorf("blocked egress %v, %v; want %v", blocked, err, want)
 	}
 

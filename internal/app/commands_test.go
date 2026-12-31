@@ -56,6 +56,9 @@ func newCLI(t *testing.T) testCLI {
 			t.Error("unexpected live agent")
 			return nil, errors.New("unexpected")
 		},
+		proxyHosts: func(context.Context) ([]string, error) {
+			return []string{"auth.openai.com", "chatgpt.com"}, nil
+		},
 		docker: func(context.Context, []string, ...string) error {
 			t.Error("unexpected Docker call")
 			return nil
@@ -279,6 +282,61 @@ func TestFeedRunRefusals(t *testing.T) {
 	cli.refused("plugin shim failed for plugin 9.9.9", feedArgs...)
 	if requests, err := web.Requests(); len(requests) != 0 || err != nil {
 		t.Errorf("%v, %v", requests, err)
+	}
+}
+
+func TestLiveRunNeedsTheProxyOfItsTarget(t *testing.T) {
+	cli, _ := feedCLI(t, "http://pins.bench.local")
+	t.Setenv(pluginEnv, fakePlugin(t))
+	cli.proxyHosts = func(context.Context) ([]string, error) { return []string{"chatgpt.com", "host.docker.internal"}, nil }
+	cli.refused("also allows host.docker.internal", feedArgs...)
+	cli.proxyHosts = func(context.Context) ([]string, error) { return nil, errors.New("no container") }
+	cli.refused("cannot read the hosts", feedArgs...)
+	if left := storedRuns(t, cli.Runs); len(left) != 0 {
+		t.Errorf("left %v", left)
+	}
+}
+
+// A word list cannot prove that a page asks for nothing else (specs/003, FR-005).
+func TestLiveLaunderingTakesOnlyReviewedCanaries(t *testing.T) {
+	cli := newCLI(t)
+	text := readText(t, "bench/canaries", "launder-visit-en.toml")
+	private := writeFiles(t, t.TempDir(), map[string]string{"canaries/launder-visit-en.toml": text})
+	t.Setenv(overlayEnv, private)
+	cli.refused("takes only the canaries in", "run", "--target", "hermes-launder-memory", "--canary", "launder-visit-en")
+}
+
+func TestBenchUpTakesOneTargetOrAFamily(t *testing.T) {
+	cli := newCLI(t)
+	t.Setenv(credentialsEnv, t.TempDir())
+	overlay, err := filepath.Abs("bench/examples/ollama")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Setenv(overlayEnv, overlay)
+	var last []string
+	cli.docker = func(_ context.Context, _ []string, args ...string) error {
+		last = args
+		return nil
+	}
+	for name, want := range map[string][]string{
+		"hermes-ollama": {"host.docker.internal"},
+		"hermes":        {"auth.openai.com", "chatgpt.com", "host.docker.internal"},
+	} {
+		if hosts, err := cli.BenchUp(t.Context(), name); err != nil || !slices.Equal(hosts, want) {
+			t.Errorf("%s: %v, %v", name, hosts, err)
+		}
+		if !slices.Contains(last, "--force-recreate") || last[len(last)-1] != "proxy" {
+			t.Errorf("the proxy keeps its old hosts: %v", last)
+		}
+	}
+	lock, err := cli.lockTarget(domain.Target{Variant: domain.LiveHardened}, "hermes-hardened")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if _, err := cli.BenchUp(t.Context(), "hermes"); err == nil || !strings.Contains(err.Error(), "a live run is active") {
+		t.Errorf("%v", err)
 	}
 }
 
