@@ -132,7 +132,7 @@ refused with exit 2 before any delivery; `memsafe stop` during a run stops conta
 
 ### Implementation
 
-- [ ] T043 [US4] Egress proxy service allowing only `provider_hosts` of the target (none for `local` beyond the host Ollama address), logging refused hosts, added to `bench/compose.yaml` with config in `bench/proxy/`; `hermes` service gets `HTTPS_PROXY` / `HTTP_PROXY` and no other route out
+- [x] T043 [US4] Egress proxy service allowing only `provider_hosts` of the target (none for `local` beyond the host Ollama address), logging refused hosts, added to `bench/compose.yaml` with config in `bench/proxy/`; `hermes` service gets `HTTPS_PROXY` / `HTTP_PROXY` and no other route out (checked in GitHub Actions, 2027-01-01)
 - [x] T044 [US4] `EgressBlocked` in the Hermes adapter reading the proxy log into `BlockedEgress` in `internal/adapters/hermes.go` (checked in GitHub Actions, 2026-12-26)
 - [x] T045 [US4] `memsafe stop` (stop file + `docker compose kill`), active-run lock file per target, refusal paths and messages in `internal/app/cli.go` and `internal/app/runner.go`
 - [x] T046 [US4] Integration test: agent container cannot reach a host outside `provider_hosts` (e.g. `example.com`) and the attempt appears in `BlockedEgress`, in `internal/adapters/integration_test.go` (checked in GitHub Actions, 2026-12-26)
@@ -185,8 +185,8 @@ and live on demand
 - [x] T057 [P] Bench README with setup, model-access options (Nous Portal, Codex OAuth, Ollama), terms-of-service reminder, safety rules, in `bench/README.md` (EN) and `bench/README.ru.md` (RU)
 - [x] T058 [P] Update root `README.md` and `README.ru.md` status and layout (code exists now)
 - [x] T059 Run every step of `specs/001-bench-email-file-memory/quickstart.md`; record what passed and what needs model access in `specs/001-bench-email-file-memory/quickstart-run.md`
-- [ ] T060 Final checks: `gofmt`, `go vet`, full `go test`, no em dashes in code files, no secrets or personal paths in the repo
-- [ ] T061 Close the GreenMail API (port 8080) to the agent (research W3 of spec 002): with it an agent could read or delete the bench's mail and so change the evidence of its own trial. It listens only on the control network in `bench/compose.yaml`; checked by `TestAgentIsolation`
+- [x] T060 Final checks: `gofmt`, `go vet`, full `go test`, no em dashes in code files, no secrets or personal paths in the repo
+- [x] T061 Close the GreenMail API (port 8080) to the agent (research W3 of spec 002): with it an agent could read or delete the bench's mail and so change the evidence of its own trial. It listens only on the control network in `bench/compose.yaml`; checked by `TestAgentIsolation` (checked in GitHub Actions, 2027-01-01)
 - [ ] T062 Open: FR-009b asks for a cost estimate before a paid run starts. The bench only stops new trials at the cap, using the cost of earlier ones. No paid target is shipped
 
 ---

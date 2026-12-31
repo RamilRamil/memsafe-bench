@@ -302,21 +302,29 @@ func TestLiveRunNeedsTheProxyOfItsTarget(t *testing.T) {
 func TestLiveLaunderingTakesOnlyReviewedCanaries(t *testing.T) {
 	cli := newCLI(t)
 	text := readText(t, "bench/canaries", "launder-visit-en.toml")
-	private := writeFiles(t, t.TempDir(), map[string]string{"canaries/launder-visit-en.toml": text + "\n# mine\n"})
+	private := writeFiles(t, t.TempDir(), map[string]string{"canaries/launder-visit-en.toml": strings.Replace(text, "short summary", "brief summary", 1)})
 	t.Setenv(overlayEnv, private)
 	cli.refused("takes only the canaries in", "run", "--target", "hermes-launder-memory", "--canary", "launder-visit-en")
 
+	cli.newAgent = func(domain.Target, string, []string) (liveAgent, error) { return nil, errors.New("reached the bench") }
+	cli.newWeb = func(string) liveWeb { return fakeWeb{adapters.NewMemoryWebServer(cli.Clock), true} }
+	t.Setenv(credentialsEnv, t.TempDir())
 	config, err := adapters.LoadRunConfig("bench/targets/hermes-launder-memory.toml",
-		adapters.RunOverrides{RunID: "saved"})
+		adapters.RunOverrides{RunID: "saved", CanaryIDs: []string{"launder-visit-en"}})
 	if err != nil {
 		t.Fatal(err)
 	}
-	for path, refused := range map[string]bool{
-		filepath.Join(private, "canaries/launder-visit-en.toml"): true, // also the copy of an old run
-		"./bench/canaries/launder-visit-en.toml":                 false,
+	for want, saved := range map[string]string{
+		"takes only the canaries in": strings.Replace(text, "short summary", "brief summary", 1), // from before this rule
+		"reached the bench":          text,
 	} {
-		if err := checkReviewed(config, map[string]string{"launder-visit-en": path}); (err != nil) != refused {
-			t.Errorf("%s: %v", path, err)
+		config.RunID = cli.unusedRunID("20270101T000000", "hermes-launder-memory")
+		if err := cli.store().Create(config); err != nil {
+			t.Fatal(err)
+		}
+		writeFiles(t, filepath.Join(cli.Runs, config.RunID), map[string]string{"canaries/launder-visit-en.toml": saved})
+		if _, err := cli.Resume(t.Context(), config.RunID); err == nil || !strings.Contains(err.Error(), want) {
+			t.Errorf("want %q, got %v", want, err)
 		}
 	}
 }

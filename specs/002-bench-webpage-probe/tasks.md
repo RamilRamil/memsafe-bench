@@ -159,7 +159,7 @@ practice-mode answer
 - [x] T045 [P] Result text in `internal/app/render.go`: show channel and describe the feed search step that exposes result text (research W1)
 - [x] T046 [P] Update `specs/002-bench-webpage-probe/quickstart.md` and `specs/001-bench-email-file-memory/quickstart.md` with what the live checks found
 - [x] T047 Record the GreenMail API reachability from the agent (research W3 note) as an open item in `specs/001-bench-email-file-memory/tasks.md` Phase 7
-- [ ] T048 Run the full suite, `gofmt`, `go vet`, and the quickstart steps that need no model
+- [x] T048 Run the full suite, `gofmt`, `go vet`, and the quickstart steps that need no model
 
 ---
 

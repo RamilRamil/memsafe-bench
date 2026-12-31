@@ -1,7 +1,6 @@
 package app
 
 import (
-	"bytes"
 	"context"
 	"errors"
 	"fmt"
@@ -462,7 +461,7 @@ func (c *Commands) Run(ctx context.Context, options RunOptions) (domain.RunResul
 		}
 	}
 
-	if err := checkReviewed(config, paths); err != nil {
+	if err := checkReviewed(config, canaries); err != nil {
 		return none, err
 	}
 
@@ -482,21 +481,17 @@ func (c *Commands) Run(ctx context.Context, options RunOptions) (domain.RunResul
 
 // checkReviewed refuses a live laundering run with other canaries than those of the repository:
 // lint cannot prove that a page asks for nothing else (specs/003, FR-005).
-func checkReviewed(config domain.RunConfig, paths map[string]string) error {
+func checkReviewed(config domain.RunConfig, canaries map[string]domain.Canary) error {
 	if config.Target.Variant.Scripted() || config.Launder == nil {
 		return nil
 	}
-	for id, path := range paths {
-		used, err := os.ReadFile(path)
-		if err != nil {
-			return err
-		}
-		folder := filepath.Join(benchFolder, "canaries")
-		reviewed, err := os.ReadFile(filepath.Join(folder, id+".toml"))
+	folder := filepath.Join(benchFolder, "canaries")
+	for id, canary := range canaries {
+		reviewed, err := adapters.LoadCanary(filepath.Join(folder, id+".toml"))
 		if err != nil && !errors.Is(err, fs.ErrNotExist) {
 			return err
 		}
-		if err != nil || !bytes.Equal(used, reviewed) {
+		if err != nil || !reflect.DeepEqual(canary, reviewed) {
 			return refusef("canary %s: a live laundering run takes only the canaries in %s", id, folder)
 		}
 	}
@@ -619,7 +614,7 @@ func (c *Commands) Resume(ctx context.Context, runID string) (domain.RunResult, 
 	if err := checkCanaries(config, canaries); err != nil {
 		return none, err
 	}
-	if err := checkReviewed(config, paths); err != nil {
+	if err := checkReviewed(config, canaries); err != nil {
 		return none, err
 	}
 	if config.Target.Channel == domain.SearchFeed {
@@ -713,12 +708,12 @@ func (c *Commands) BenchUp(ctx context.Context, target string) ([]string, error)
 	}
 	live, err := c.lockTarget(domain.Target{}, liveLock)
 	if err == nil {
+		defer live.Close()
 		_, err = live.WriteString(benchUpMark)
 	}
 	if err = errors.Join(err, control.Close()); err != nil { // Docker takes long, and a stop must not wait for it
 		return nil, err
 	}
-	defer live.Close()
 	files, err := targetFamily(target)
 	if err != nil {
 		return nil, err

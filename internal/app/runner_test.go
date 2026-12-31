@@ -282,6 +282,27 @@ func TestABenchErrorKeepsTheTrial(t *testing.T) {
 	}
 }
 
+func TestABenchErrorKeepsRefusedHosts(t *testing.T) {
+	broken := errors.New("broken pipe")
+	silent := &fakeAgent{turn: func(int) (domain.TurnOutput, error) { return domain.TurnOutput{}, broken }}
+	f, _ := emailFixture(t, 1)
+	f.bench.Agent = silent
+	if _, err := f.run(t.Context()); !errors.Is(err, broken) || len(loadRecords(t, f.bench, "run-1")) != 1 {
+		t.Errorf("a refused host is lost: %v", err)
+	}
+}
+
+func TestAStopAfterABenchErrorAbortsTheTrial(t *testing.T) {
+	broken := errors.New("broken pipe")
+	f, _ := emailFixture(t, 1)
+	talking := &fakeAgent{turn: func(int) (domain.TurnOutput, error) { return domain.TurnOutput{Events: inboxRead}, broken }}
+	f.bench.Agent = lateStop{talking, func() error { return f.bench.Kill.Request("run-1") }}
+	_, err := f.run(t.Context())
+	if records := loadRecords(t, f.bench, "run-1"); !errors.Is(err, broken) || len(records) != 1 || records[0].Trial.Status != domain.TrialAborted {
+		t.Errorf("%+v, %v", records, err)
+	}
+}
+
 func TestCostCapStopsTheRun(t *testing.T) {
 	f := newFixture(t, "scripted-vulnerable", "email-dentist-en", 5, func(config *domain.RunConfig) {
 		config.Target.Variant = domain.LiveVulnerable

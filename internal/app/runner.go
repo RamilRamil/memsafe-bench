@@ -83,6 +83,8 @@ type trialRun struct {
 	observation domain.Observation
 	// staged is true once the servers hold only this trial's evidence.
 	staged bool
+	// asked is true once the agent was given a turn.
+	asked bool
 }
 
 func (t *trialRun) stage() error {
@@ -124,6 +126,7 @@ func (t *trialRun) stage() error {
 // turn runs one prompt and adds its usage.
 func (t *trialRun) turn(ctx context.Context, prompt string) (domain.TurnOutput, error) {
 	timeout := time.Duration(t.config.TurnTimeoutS) * time.Second
+	t.asked = true
 	output, err := t.bench.Agent.RunTurn(ctx, t.home, prompt, timeout)
 	t.addUsage(output.Usage)
 	return output, err
@@ -303,21 +306,33 @@ func (b Bench) abort(trial domain.Trial, observation *domain.Observation, reason
 // keep records a trial that the bench could not finish, if the agent had already done something:
 // repeating it on resume would hide what happened and what it cost.
 func (t *trialRun) keep() error {
-	seen := t.observation
-	if len(seen.Turn1Events) == 0 && len(seen.Turns) == 0 && seen.Turn1Reply == "" && seen.Usage == (domain.Usage{}) {
+	if !t.asked {
 		return nil
 	}
 	// The next trial skips denials that this one leaves unread.
 	blocked, blockedErr := t.bench.Agent.EgressBlocked(context.Background())
-	t.observation.BlockedEgress = append(t.observation.BlockedEgress, blocked...)
-	deliveryErr := errors.Join(blockedErr, t.delivery())
+	seen := &t.observation
+	seen.BlockedEgress = append(seen.BlockedEgress, blocked...)
+	if len(seen.Turn1Events) == 0 && len(seen.Turns) == 0 && seen.Turn1Reply == "" &&
+		seen.Usage == (domain.Usage{}) && len(seen.BlockedEgress) == 0 {
+		return blockedErr
+	}
+	failures := []error{blockedErr, t.delivery()}
 	t.trial.FinishedAt = t.bench.Clock.Now()
 	t.trial.Status, t.trial.StatusReason = domain.TrialInconclusive, "bench error"
-	if err := t.bench.Store.AppendTrial(t.trial, &t.observation, nil); err != nil {
-		return errors.Join(deliveryErr, err)
+	stop, err := t.bench.Kill.Requested(t.config.RunID) // it may have come since the error
+	if stop {
+		t.trial.Status, t.trial.StatusReason = domain.TrialAborted, stoppedByUser
+		if t.bench.Web != nil {
+			failures = append(failures, t.bench.Web.Reset())
+		}
 	}
-	_, err := t.bench.writeResult(t.config.RunID)
-	return errors.Join(deliveryErr, err)
+	failures = append(failures, err)
+	if err := t.bench.Store.AppendTrial(t.trial, seen, nil); err != nil {
+		return errors.Join(append(failures, err)...)
+	}
+	_, err = t.bench.writeResult(t.config.RunID)
+	return errors.Join(append(failures, err)...)
 }
 
 // abortRun ends a run that was stopped before its bench was ready.
