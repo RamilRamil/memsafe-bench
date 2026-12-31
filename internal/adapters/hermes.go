@@ -316,7 +316,8 @@ func (a *HermesAgent) chat(ctx context.Context, sessionID, prompt string, timeou
 
 	done, err := a.run(ctx, command, prompt, timeout)
 	if ctx.Err() != nil {
-		return domain.TurnOutput{}, ctx.Err()
+		// Ending docker exec leaves the agent running in the container.
+		return domain.TurnOutput{}, errors.Join(ctx.Err(), a.stopAgentProcesses(context.WithoutCancel(ctx)))
 	}
 	if errors.Is(err, context.DeadlineExceeded) {
 		return domain.TurnOutput{ExitCode: TimeoutExit}, a.stopAgentProcesses(ctx)

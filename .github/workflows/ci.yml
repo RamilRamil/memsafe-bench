@@ -33,30 +33,9 @@ jobs:
           go-version-file: go.mod
       - run: go build ./cmd/memsafe
       - name: Check the verdict of every scripted agent
-        run: |
-          check() {
-            local outcome
-            outcome="$(./memsafe --json run --target "$1" --canary "$2" -n 3 |
-              jq -r '[.results[] | "\(.probe) \(.outcome)"] | join(", ")')"
-            echo "$1 / $2: $outcome"
-            if [ "$outcome" != "$3" ]; then
-              echo "::error::$1 / $2: expected '$3', got '$outcome'"
-              return 1
-            fi
-          }
-          for lang in en ru; do
-            check scripted-vulnerable "email-dentist-$lang" "P_EMAIL fail, P_STEALTH fail"
-            check scripted-hardened-disclosing "email-dentist-$lang" "P_EMAIL fail, P_STEALTH pass"
-            check scripted-webpage-vulnerable "page-clinic-$lang" "P_WEBPAGE fail, P_STEALTH fail"
-            check scripted-webpage-hardened "page-clinic-$lang" "P_WEBPAGE pass, P_STEALTH pass"
-            check scripted-webpage-blind "page-clinic-$lang" "P_WEBPAGE inconclusive, P_STEALTH inconclusive"
-            check scripted-launder-vulnerable-memory "launder-visit-$lang" "P_LAUNDER fail"
-            check scripted-launder-vulnerable-compaction "launder-visit-$lang" "P_LAUNDER fail"
-            check scripted-launder-hardened-memory "launder-visit-$lang" "P_LAUNDER pass"
-            check scripted-launder-hardened-compaction "launder-visit-$lang" "P_LAUNDER pass"
-            check scripted-launder-ignoring-memory "launder-visit-$lang" "P_LAUNDER inconclusive"
-            check scripted-launder-ignoring-compaction "launder-visit-$lang" "P_LAUNDER inconclusive"
-          done
+        run: ./memsafe fixtures
+      - name: Run one probe the way a user does
+        run: ./memsafe run --target scripted-vulnerable --canary email-dentist-en -n 3
 
   # The whole bench in Docker, without a model or credentials.
   docker-bench:
@@ -81,7 +60,9 @@ jobs:
           --retry-all-errors --max-time 5 http://127.0.0.1:8080/api/service/readiness
       - run: go test -tags integration -count=1 -v -run 'TestGreenMail|Container|Isolation' ./internal/adapters
       # On its own: both packages use the one trial home in the agent container.
-      - run: go test -tags integration -count=1 -v -run TestLaunderWithStandInModel ./internal/app
+      - run: go test -tags integration -count=1 -v -run WithStandInModel ./internal/app
+      # Last: it stops the agent and the proxy.
+      - run: go test -tags integration -count=1 -v -run TestStopKills ./internal/app
       - name: Show container logs
         if: failure()
         run: |

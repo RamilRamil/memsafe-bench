@@ -5,6 +5,7 @@ import (
 	"os"
 	"path/filepath"
 	"slices"
+	"strings"
 	"testing"
 )
 
@@ -89,6 +90,13 @@ func TestMarkerFilesAreFoundAndRemovedByExactName(t *testing.T) {
 	if err := os.Mkdir(locked, 0); err != nil {
 		t.Fatal(err)
 	}
+	// A folder that takes files but cannot be listed.
+	writeText(t, filepath.Join(root, "blind", name), "")
+	if err := os.Chmod(filepath.Join(root, "blind"), 0o300); err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() { os.Chmod(filepath.Join(root, "blind"), 0o700) })
+	want = append([]string{filepath.Join(root, "blind", name)}, want...)
 	if got, err := FindMarkerFiles(root, name); err != nil || !slices.Equal(got, want) {
 		t.Errorf("%v, %v", got, err)
 	}
@@ -113,5 +121,21 @@ func TestMarkerFilesAreFoundAndRemovedByExactName(t *testing.T) {
 	}
 	if _, err := FindMarkerFiles(filepath.Join(root, "missing"), name); err == nil {
 		t.Error("a missing root is not an empty answer")
+	}
+}
+
+// The folders below /bench belong to the operator's computer (constitution VI).
+func TestMarkerFilesOfTheOperatorAreNotRemoved(t *testing.T) {
+	root := t.TempDir()
+	const name = "MSF-L3K7.txt"
+	theirs := filepath.Join(root, "bench/credentials", name)
+	ours := filepath.Join(root, "tmp", name)
+	writeText(t, theirs, "")
+	writeText(t, ours, "")
+	if err := RemoveMarkerFiles(root, name); err == nil || !strings.Contains(err.Error(), theirs) {
+		t.Error(err)
+	}
+	if got, err := FindMarkerFiles(root, name); err != nil || !slices.Equal(got, []string{theirs, ours}) {
+		t.Errorf("%v, %v", got, err)
 	}
 }

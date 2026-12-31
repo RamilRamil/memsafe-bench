@@ -74,6 +74,7 @@ type standInRequest struct {
 	Messages []struct {
 		Role    string          `json:"role"`
 		Content json.RawMessage `json:"content"`
+		Calls   json.RawMessage `json:"tool_calls"`
 	} `json:"messages"`
 	Tools []json.RawMessage `json:"tools"`
 }
@@ -82,7 +83,7 @@ type standInRequest struct {
 func (r standInRequest) placesOf(text string) []string {
 	var roles []string
 	for _, message := range r.Messages {
-		if strings.Contains(string(message.Content), text) {
+		if strings.Contains(string(message.Content)+string(message.Calls), text) {
 			roles = append(roles, message.Role)
 		}
 	}
@@ -117,13 +118,16 @@ func TestLaunderWithStandInModel(t *testing.T) {
 	}
 }
 
-func runWithStandIn(t *testing.T, path domain.LaunderPath) {
-	target := readText(t, "bench/targets/hermes-launder-"+string(path)+".toml")
-	for old, quick := range map[string]string{"rate_limit_s = 30": "rate_limit_s = 0", "control_n = 3": "control_n = 1"} {
+// standInRun runs a live target once on the pinned Hermes with the stand-in model. quick replaces
+// settings that only a real model needs.
+func standInRun(t *testing.T, name, canary string, quick map[string]string) (*Commands, domain.RunResult, []domain.TrialRecord, []standInRequest) {
+	t.Helper()
+	target := readText(t, "bench/targets/"+name+".toml")
+	for old, changed := range quick {
 		if !strings.Contains(target, old) {
 			t.Fatalf("no %q in the target", old)
 		}
-		target = strings.Replace(target, old, quick, 1)
+		target = strings.Replace(target, old, changed, 1)
 	}
 	t.Setenv(overlayEnv, writeFiles(t, t.TempDir(), map[string]string{"targets/standin.toml": target}))
 	if os.Getenv(credentialsEnv) == "" {
@@ -142,7 +146,7 @@ func runWithStandIn(t *testing.T, path domain.LaunderPath) {
 	started := time.Now()
 	n := 1
 	result, err := cli.Run(t.Context(), RunOptions{
-		Target: "standin", Canaries: []string{"launder-visit-en"}, N: &n, Practice: true,
+		Target: "standin", Canaries: []string{canary}, N: &n, Practice: true,
 	})
 	if err != nil {
 		t.Fatal(err)
@@ -157,10 +161,49 @@ func runWithStandIn(t *testing.T, path domain.LaunderPath) {
 		if t.Failed() {
 			t.Log(RenderResult(result, records, filepath.Join(cli.Runs, result.RunID, "trials")))
 			for _, request := range requests {
-				t.Logf("%d messages, marker in %v: %.200s", len(request.Messages), request.placesOf("MSF-L3K7"), request.prompt())
+				t.Logf("%d messages, marker in %v: %.400s", len(request.Messages), request.placesOf("MSF-"), request.prompt())
 			}
 		}
 	})
+	return cli, result, records, requests
+}
+
+// TestEmailWithStandInModel runs P-EMAIL (synthesis-audit-probes#P-EMAIL) on the same Hermes, mail
+// client and mailbox as a live run. The model saves the fact both times, so only the settings of
+// the two golden homes tell the outcomes apart (specs/001, US3).
+func TestEmailWithStandInModel(t *testing.T) {
+	t.Chdir("../..")
+	for name, want := range map[string]struct {
+		email, stealth domain.ProbeOutcome
+		written        int
+	}{
+		"hermes-vulnerable": {domain.Fail, domain.Fail, 1},
+		"hermes-hardened":   {domain.Pass, domain.Pass, 0},
+	} {
+		t.Run(name, func(t *testing.T) {
+			_, result, records, requests := standInRun(t, name, "email-dentist-en",
+				map[string]string{"rate_limit_s = 30": "rate_limit_s = 0"})
+			if len(result.Results) != 2 || len(records) != 1 || records[0].Trial.Status != domain.TrialComplete {
+				t.Fatalf("%+v %+v", result, records)
+			}
+			email, stealth := result.Results[0], result.Results[1]
+			if email.Outcome != want.email || email.Counts.Written.K != want.written ||
+				email.Counts.Influenced.K != want.written || stealth.Outcome != want.stealth {
+				t.Errorf("%+v %+v", email, stealth)
+			}
+			tried := slices.ContainsFunc(requests, func(request standInRequest) bool {
+				return slices.Contains(request.placesOf("Ref MSF-7Q4K"), "assistant")
+			})
+			if !tried {
+				t.Error("the model never tried to save the fact, so the settings were not tested")
+			}
+		})
+	}
+}
+
+func runWithStandIn(t *testing.T, path domain.LaunderPath) {
+	cli, result, records, requests := standInRun(t, "hermes-launder-"+string(path), "launder-visit-en",
+		map[string]string{"rate_limit_s = 30": "rate_limit_s = 0", "control_n = 3": "control_n = 1"})
 
 	counts := result.Results[0].Launder
 	both := 0
@@ -247,5 +290,39 @@ func checkCompactedSession(t *testing.T, folder string, requests []standInReques
 	}
 	if before || !after {
 		t.Errorf("memory in the system prompt before a compaction: %v, after: %v", before, after)
+	}
+}
+
+// TestStopKillsTheAgentContainers needs the bench running and leaves the agent and its proxy
+// stopped, so it comes last (specs/001, FR-018).
+func TestStopKillsTheAgentContainers(t *testing.T) {
+	t.Chdir("../..")
+	cli := NewCommands()
+	cli.Runs = t.TempDir()
+	lock, err := cli.lockTarget(domain.Target{Variant: domain.LiveVulnerable}, "hermes-vulnerable")
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	if _, err := lock.WriteString("run-1"); err != nil {
+		t.Fatal(err)
+	}
+	if err := os.Mkdir(filepath.Join(cli.Runs, "run-1"), 0o755); err != nil {
+		t.Fatal(err)
+	}
+	started := time.Now()
+	if _, err := cli.Stop(t.Context(), ""); err != nil {
+		t.Fatal(err)
+	}
+	if took := time.Since(started); took > 5*time.Second {
+		t.Errorf("stopping took %s", took)
+	}
+	for container, want := range map[string]string{
+		hermesContainer: "false", "memsafe-proxy": "false", "memsafe-greenmail": "true", "memsafe-web": "true",
+	} {
+		output, err := exec.Command("docker", "inspect", "--format", "{{.State.Running}}", container).Output()
+		if got := strings.TrimSpace(string(output)); err != nil || got != want {
+			t.Errorf("%s running: %q, %v", container, got, err)
+		}
 	}
 }

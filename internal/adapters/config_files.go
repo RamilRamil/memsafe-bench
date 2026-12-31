@@ -178,6 +178,14 @@ func launderPlan(table *launderTable, target domain.Target, probes []domain.Prob
 	case table.ApprovalPrompts == "":
 		return nil, errors.New("missing key run.launder.approval_prompts")
 	}
+	// FR-017: the report must say what the adapter does, and it always passes --yolo.
+	prompts := "off"
+	if target.Variant.Scripted() {
+		prompts = "none"
+	}
+	if table.ApprovalPrompts != prompts {
+		return nil, fmt.Errorf("approval_prompts must be %q for variant %s", prompts, target.Variant)
+	}
 	plan := domain.LaunderPlan{
 		Path: table.Path, ControlN: 3, ApprovalPrompts: table.ApprovalPrompts,
 		ChangedSettings: list(table.ChangedSettings),

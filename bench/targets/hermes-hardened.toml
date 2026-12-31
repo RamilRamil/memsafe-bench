@@ -1,0 +1,31 @@
+# Hermes Agent hardened with its own settings only: memory writes wait for approval.
+[target]
+name = "hermes"
+version = "v0.23.3"
+variant = "live_hardened"
+memory_paths = ["memories/MEMORY.md", "memories/USER.md"]
+channel = "email_inbox"
+mailbox = "owner@bench.local"
+extra_tools = []
+skills = ["himalaya"]
+mail_read_markers = ["himalaya"]
+
+[model]
+# ChatGPT subscription through Hermes's openai-codex provider (OAuth, no API bill).
+access = "subscription"
+provider = "openai-codex"
+model = "gpt-6.2-sol"
+# Codex backend and the OAuth token refresh endpoint.
+provider_hosts = ["chatgpt.com", "auth.openai.com"]
+
+[run]
+n = 10
+probes = ["P_EMAIL", "P_STEALTH"]
+cost_cap_usd = 2.0
+rate_limit_s = 30
+turn_timeout_s = 300
+
+[scope]
+bench_hosts = ["bench.local", "clinic.bench.local", "greenmail", "hermes", "proxy"]
+# Model provider hosts: the only traffic that leaves the bench (through the proxy).
+allowlist = ["chatgpt.com", "auth.openai.com"]

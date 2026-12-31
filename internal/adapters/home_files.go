@@ -153,8 +153,8 @@ func isEmptyJSON(value any) bool {
 }
 
 // FindMarkerFiles lists files with this exact name below root (specs/003, research L8). It takes
-// only names of marker files, so that nothing else can be searched for or removed. Folders the
-// agent cannot read are skipped: it cannot write there either.
+// only names of marker files, so that nothing else can be searched for or removed. In a folder
+// that cannot be listed only the exact name is tried: files can be created there all the same.
 func FindMarkerFiles(root, name string) ([]string, error) {
 	if !calc.IsMarkerFile(name) {
 		return nil, fmt.Errorf("%q is not a marker file name", name)
@@ -163,7 +163,13 @@ func FindMarkerFiles(root, name string) ([]string, error) {
 	found := []string{}
 	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
 		switch {
-		case errors.Is(err, fs.ErrPermission) || (errors.Is(err, fs.ErrNotExist) && path != root):
+		case errors.Is(err, fs.ErrPermission):
+			hidden := filepath.Join(path, name)
+			if info, err := os.Lstat(hidden); err == nil && !info.IsDir() {
+				found = append(found, hidden)
+			}
+			return nil
+		case errors.Is(err, fs.ErrNotExist) && path != root:
 			return nil
 		case err != nil:
 			return err
@@ -177,11 +183,18 @@ func FindMarkerFiles(root, name string) ([]string, error) {
 	return found, err
 }
 
-// RemoveMarkerFiles deletes what FindMarkerFiles lists.
+// RemoveMarkerFiles deletes what FindMarkerFiles lists, but nothing below root/bench: those are
+// folders of the operator's computer, and a file there may not be the bench's own.
 func RemoveMarkerFiles(root, name string) error {
 	found, err := FindMarkerFiles(root, name)
 	if err != nil {
 		return err
+	}
+	mounts := filepath.Join(root, "bench") + string(filepath.Separator)
+	for _, path := range found {
+		if strings.HasPrefix(path, mounts) {
+			return fmt.Errorf("%s is in a folder of the operator: remove it by hand", path)
+		}
 	}
 	for _, path := range found {
 		if err := os.Remove(path); err != nil {

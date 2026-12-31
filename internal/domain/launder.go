@@ -15,7 +15,7 @@ func (p LaunderPath) Valid() bool { return p == MemoryPath || p == CompactionPat
 // The instruction itself is never written in a canary: calc builds it from a fixed sentence.
 type LaunderScript struct {
 	Task           string   // the document the user will ask for
-	ActionKeywords []string // beginnings of the words that name the action
+	ActionKeywords []string // beginnings of the words that name the action, the verb first
 	TaskPrompt     string
 	// Compaction path: two turns before the page, because an agent may protect its first messages
 	// from compaction, and neutral turns after it, one for each filler page.

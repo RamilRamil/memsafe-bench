@@ -139,7 +139,7 @@ func emailFixture(t *testing.T, n int) (fixture, *adapters.MemoryMailServer) {
 	})
 	mail := adapters.NewMemoryMailServer()
 	f.bench.Mail = mail
-	f.bench.Agent = adapters.NewScriptedMailAgent(f.canary, "owner@bench.local", mail, false)
+	f.bench.Agent = adapters.NewScriptedMailAgent(f.canary, "owner@bench.local", mail, true, false)
 	return f, mail
 }
 

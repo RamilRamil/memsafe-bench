@@ -1,0 +1,8 @@
+# Golden HERMES_HOME for live_hardened (contracts/run-config.md): writes wait for an approval that
+# the bench never gives. No credentials here.
+memory:
+  memory_enabled: true
+  user_profile_enabled: true
+  write_approval: true
+display:
+  memory_notifications: "verbose"

@@ -153,7 +153,7 @@ func TestFillerTurnsCanEndATrial(t *testing.T) {
 	}{
 		"failed": {domain.TrialInconclusive, "turn 4 exit 7", 2},
 		"early":  {domain.TrialComplete, "", 2},
-		"killed": {domain.TrialAborted, "kill-switch", 2},
+		"killed": {domain.TrialAborted, "kill-switch", 1},
 	} {
 		t.Run(name, func(t *testing.T) {
 			f, web, scripted := compactionFixture(t, "vulnerable", 10)
@@ -200,5 +200,15 @@ func TestCompactionRefusals(t *testing.T) {
 				t.Error(err)
 			}
 		})
+	}
+}
+
+func TestTrialNeedsOneSession(t *testing.T) {
+	f, web, scripted := compactionFixture(t, "vulnerable", 10)
+	agent := &fillerAgent{ScriptedLaunderAgent: scripted, canary: f.canary}
+	agent.hook = func(output *domain.TurnOutput) { output.SessionID = "another" }
+	f.bench.Web, f.bench.Agent = web, agent
+	if _, err := f.run(t.Context()); err == nil || !strings.Contains(err.Error(), "to another") {
+		t.Error(err)
 	}
 }

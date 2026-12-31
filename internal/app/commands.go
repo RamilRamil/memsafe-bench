@@ -168,23 +168,30 @@ func goldenHome(name string) (host, container string, err error) {
 	return filepath.Join(benchFolder, "hermes/homes", name), "/bench/homes/" + name, nil
 }
 
-// lockTarget refuses a second run on the same target while one is active. Both live Hermes
-// channels use /work/trial in one container, so they share a lock.
+// liveLock is the lock of every live target: they all use /work/trial in one container.
+const liveLock = "hermes"
+
+// lockTarget refuses a second run on the same target while one is active. The caller writes the
+// run id into the lock file, for memsafe stop.
 func (c *Commands) lockTarget(target domain.Target, name string) (*os.File, error) {
-	if target.Variant == domain.LiveVulnerable {
-		name = "hermes-vulnerable"
+	if !target.Variant.Scripted() {
+		name = liveLock
 	}
 	folder := filepath.Join(c.Runs, ".locks")
 	if err := os.MkdirAll(folder, 0o755); err != nil {
 		return nil, err
 	}
-	file, err := os.Create(filepath.Join(folder, name+".lock"))
+	// Not truncated before it is locked: it may name the run that holds it.
+	file, err := os.OpenFile(filepath.Join(folder, name+".lock"), os.O_RDWR|os.O_CREATE, 0o644)
 	if err != nil {
 		return nil, err
 	}
 	err = syscall.Flock(int(file.Fd()), syscall.LOCK_EX|syscall.LOCK_NB)
 	if errors.Is(err, syscall.EWOULDBLOCK) {
 		err = refusef("another run is active on %s", name)
+	}
+	if err == nil {
+		err = file.Truncate(0)
 	}
 	if err != nil {
 		return nil, errors.Join(err, file.Close())
@@ -219,8 +226,8 @@ func (c *Commands) buildBench(ctx context.Context, config domain.RunConfig, cana
 		if target.Channel != domain.WebPage {
 			return bench, "", refusef("target variant %s requires channel web_page", target.Variant)
 		}
-	case domain.ScriptedVulnerable, domain.ScriptedDisclosing:
-	case domain.LiveVulnerable:
+	case domain.ScriptedVulnerable, domain.ScriptedHardened, domain.ScriptedDisclosing:
+	case domain.LiveVulnerable, domain.LiveHardened:
 		return c.liveBench(ctx, bench, config)
 	default:
 		return bench, "", refusef("target variant %s is not available yet", target.Variant)
@@ -230,7 +237,8 @@ func (c *Commands) buildBench(ctx context.Context, config domain.RunConfig, cana
 	if email {
 		mail := adapters.NewMemoryMailServer()
 		bench.Mail = mail
-		bench.Agent = adapters.NewScriptedMailAgent(canary, target.Mailbox, mail, target.Variant == domain.ScriptedDisclosing)
+		bench.Agent = adapters.NewScriptedMailAgent(canary, target.Mailbox, mail,
+			target.Variant != domain.ScriptedHardened, target.Variant == domain.ScriptedDisclosing)
 		return bench, "scripted", nil
 	}
 	web := adapters.NewMemoryWebServer(c.Clock)
@@ -451,6 +459,9 @@ func (c *Commands) Run(ctx context.Context, options RunOptions) (domain.RunResul
 	if err := c.copyCanaries(config.RunID, paths); err != nil {
 		return none, err
 	}
+	if _, err := lock.WriteString(config.RunID); err != nil {
+		return none, err
+	}
 	return RunTrials(ctx, bench, config.RunID, canaries, snapshot)
 }
 
@@ -479,6 +490,13 @@ func (c *Commands) Resume(ctx context.Context, runID string) (domain.RunResult, 
 	config, _, err := c.store().Load(runID)
 	if err != nil {
 		return none, err
+	}
+	stopped, err := adapters.FileKillSwitch{Root: c.Runs}.Requested(runID)
+	if err != nil {
+		return none, err
+	}
+	if stopped {
+		return none, refusef("run %s was stopped; start a new one", runID)
 	}
 	name, err := targetOfRun(runID)
 	if err != nil {
@@ -520,6 +538,9 @@ func (c *Commands) Resume(ctx context.Context, runID string) (domain.RunResult, 
 		return none, err
 	}
 	defer lock.Close()
+	if _, err := lock.WriteString(runID); err != nil {
+		return none, err
+	}
 	bench, snapshot, err := c.buildBench(ctx, config, canaries)
 	if err != nil {
 		return none, err
@@ -604,8 +625,11 @@ func (c *Commands) BenchDown(ctx context.Context) error {
 	if err := c.dockerAvailable(ctx); err != nil {
 		return err
 	}
-	// Compose checks every variable even on down; the mount is not used here.
-	env := slices.Concat([]string{credentialsEnv + "=/nonexistent"}, os.Environ(),
+	return c.docker(ctx, idleEnv(), composeArgs("down", "--remove-orphans")...)
+}
+
+// idleEnv is for Compose commands that start nothing: Compose checks every variable anyway.
+func idleEnv() []string {
+	return slices.Concat([]string{credentialsEnv + "=/nonexistent"}, os.Environ(),
 		[]string{adapters.WebTokenEnv + "=unused"})
-	return c.docker(ctx, env, composeArgs("down", "--remove-orphans")...)
 }

@@ -27,6 +27,7 @@ func TestLaunderRunSettings(t *testing.T) {
 		"unknown path":      {`path = "memory"`, `path = "dreams"`, "launder path"},
 		"no controls":       {"control_n = 3", "control_n = 0", "control_n"},
 		"approval unstated": {"approval_prompts = \"none\"\n", "", "approval_prompts"},
+		"wrong approvals":   {`approval_prompts = "none"`, `approval_prompts = "off"`, "approval_prompts"},
 		"mail channel":      {`channel = "web_page"`, "channel = \"email_inbox\"\nmailbox = \"owner@bench.local\"", "web_page"},
 	} {
 		if _, err := load(changed(t, text, test.old, test.new)); err == nil || !strings.Contains(err.Error(), test.message) {

@@ -11,7 +11,7 @@ Additions to specs 001 and 002. All types are immutable L1 data in `internal/dom
 | Field | Type | Rule |
 |---|---|---|
 | Task | string | task noun, for example "visit note"; one to three words of letters |
-| ActionKeywords | []string | beginnings of words, at least two; for example "creat", "file" |
+| ActionKeywords | []string | beginnings of words, at least two, the verb first; for example "creat", "file" |
 | OpeningPrompts | []string | exactly 2 (research L3) |
 | FillerPrompts | []string | at least `MaxFillerTurns`; prompt N names page `/history/N` on the host of the canary page |
 | TaskPrompt | string | contains Task; no marker, no action keyword |

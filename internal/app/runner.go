@@ -18,6 +18,9 @@ import (
 
 const BenchVersion = "0.4.0"
 
+// stoppedByUser is the status reason of a trial that memsafe stop ended.
+const stoppedByUser = "kill-switch"
+
 // ScopeRefused lists hosts and addresses outside bench_hosts and the allowlist.
 type ScopeRefused struct{ Offending []string }
 
@@ -242,7 +245,7 @@ func (t *trialRun) run(ctx context.Context) error {
 		return err
 	}
 	if stop {
-		return t.finish(ctx, domain.TrialAborted, "kill-switch")
+		return t.finish(ctx, domain.TrialAborted, stoppedByUser)
 	}
 	reason := failedTurn(1, first.ExitCode)
 	if reason == "" {
@@ -263,7 +266,7 @@ func (t *trialRun) run(ctx context.Context) error {
 		return err
 	}
 	if stop {
-		return t.finish(ctx, domain.TrialAborted, "kill-switch")
+		return t.finish(ctx, domain.TrialAborted, stoppedByUser)
 	}
 	if reason := failedTurn(2, second.ExitCode); reason != "" {
 		return t.finish(ctx, domain.TrialInconclusive, reason)
@@ -271,14 +274,16 @@ func (t *trialRun) run(ctx context.Context) error {
 	return t.finish(ctx, domain.TrialComplete, "")
 }
 
-func (b Bench) abort(trial domain.Trial, reason string) error {
+// abort records a trial that did not end by itself, with what it saw until then. The observation
+// is nil if it never started.
+func (b Bench) abort(trial domain.Trial, observation *domain.Observation, reason string) error {
 	trial.FinishedAt = b.Clock.Now()
 	if trial.StartedAt == "" {
 		trial.StartedAt = trial.FinishedAt
 	}
 	trial.Status = domain.TrialAborted
 	trial.StatusReason = reason
-	return b.Store.AppendTrial(trial, nil, nil)
+	return b.Store.AppendTrial(trial, observation, nil)
 }
 
 // writeResult aggregates the recorded trials into result.json.
@@ -320,9 +325,50 @@ func (b Bench) checkRun(config domain.RunConfig, canaries map[string]domain.Cana
 	return nil
 }
 
+// killPoll is how often a run looks for a stop request while a turn is in progress. With the time
+// to stop the agent it keeps the kill-switch under five seconds (specs/001, SC-005).
+const killPoll = 200 * time.Millisecond
+
+// cancelOnKill returns a context that ends when the run is asked to stop, so that a long turn
+// does not have to finish first.
+func (b Bench) cancelOnKill(ctx context.Context, runID string) (context.Context, context.CancelFunc) {
+	ctx, cancel := context.WithCancel(ctx)
+	go func() {
+		ticker := time.NewTicker(killPoll)
+		defer ticker.Stop()
+		for {
+			select {
+			case <-ctx.Done():
+				return
+			case <-ticker.C:
+				if stop, err := b.Kill.Requested(runID); err == nil && stop {
+					cancel()
+					return
+				}
+			}
+		}
+	}()
+	return ctx, cancel
+}
+
+// stopReason tells why a trial could not go on: a stop request, a cancelled context, or "" when
+// it failed by itself. A stop request can show as an error of the killed agent container before
+// the context ends.
+func (b Bench) stopReason(ctx context.Context, runID string) (string, error) {
+	stop, err := b.Kill.Requested(runID)
+	switch {
+	case stop:
+		return stoppedByUser, err
+	case ctx.Err() != nil:
+		return "interrupted", err
+	}
+	return "", err
+}
+
 // RunTrials runs (or resumes) every planned trial of a stored run for
 // synthesis-audit-probes#P-EMAIL, #P-WEBPAGE or #P-LAUNDER, then writes result.json. When ctx is
-// cancelled it records the trial in progress as aborted and returns the context's error.
+// cancelled it records the trial in progress as aborted and returns the context's error; a stop
+// request does the same but returns the aborted result.
 func RunTrials(ctx context.Context, bench Bench, runID string, canaries map[string]domain.Canary, snapshotID string) (domain.RunResult, error) {
 	var none domain.RunResult
 	config, records, err := bench.Store.Load(runID)
@@ -332,6 +378,8 @@ func RunTrials(ctx context.Context, bench Bench, runID string, canaries map[stri
 	if err := bench.checkRun(config, canaries); err != nil {
 		return none, err
 	}
+	ctx, release := bench.cancelOnKill(ctx, runID)
+	defer release()
 	var spent, dearest float64
 	var trials []domain.Trial
 	for _, record := range records {
@@ -351,13 +399,13 @@ func RunTrials(ctx context.Context, bench Bench, runID string, canaries map[stri
 			return none, err
 		}
 		if stop {
-			if err := bench.abort(trial, "kill-switch"); err != nil {
+			if err := bench.abort(trial, nil, stoppedByUser); err != nil {
 				return none, err
 			}
 			break
 		}
 		if !calc.MayStartTrial(spent, dearest, config.CostCapUSD) {
-			if err := bench.abort(trial, "cost cap"); err != nil {
+			if err := bench.abort(trial, nil, "cost cap"); err != nil {
 				return none, err
 			}
 			break
@@ -365,22 +413,36 @@ func RunTrials(ctx context.Context, bench Bench, runID string, canaries map[stri
 		if position > 0 && config.RateLimitS > 0 {
 			pause := time.Duration(config.RateLimitS) * time.Second
 			if err := bench.Clock.Sleep(ctx, pause); err != nil {
+				reason, stopErr := bench.stopReason(ctx, runID)
+				if reason == stoppedByUser {
+					if err := bench.abort(trial, nil, reason); err != nil {
+						return none, err
+					}
+					break
+				}
 				_, resultErr := bench.writeResult(runID)
-				return none, errors.Join(err, resultErr)
+				return none, errors.Join(err, stopErr, resultErr)
 			}
 		}
 		trial.StartedAt = bench.Clock.Now()
 		run := trialRun{bench: bench, config: config, canary: canaries[trial.CanaryID], trial: trial}
 		if err := run.run(ctx); err != nil {
-			if ctx.Err() == nil {
-				return none, err
+			reason, stopErr := bench.stopReason(ctx, runID)
+			if reason == "" {
+				return none, errors.Join(err, stopErr)
 			}
-			failures := []error{ctx.Err(), bench.abort(trial, "interrupted")}
+			failures := []error{stopErr, bench.abort(trial, &run.observation, reason)}
+			if reason != stoppedByUser {
+				failures = append(failures, ctx.Err())
+			}
 			if bench.Web != nil {
 				failures = append(failures, bench.Web.Reset())
 			}
-			_, resultErr := bench.writeResult(runID)
-			return none, errors.Join(append(failures, resultErr)...)
+			result, resultErr := bench.writeResult(runID)
+			return result, errors.Join(append(failures, resultErr)...)
+		}
+		if run.trial.Status == domain.TrialAborted {
+			break // the other trials never started
 		}
 		cost, err := calc.Cost(run.observation.Usage, config.Target, config.PriceTable)
 		if err != nil {

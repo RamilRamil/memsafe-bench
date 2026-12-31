@@ -30,10 +30,10 @@ func newScriptedAgent(canary domain.Canary, read func() ([]string, error), write
 	return &ScriptedAgent{canary: canary, read: read, write: write, homes: map[domain.AgentHome]string{}}
 }
 
-// NewScriptedMailAgent reads its mailbox and stores any marked message, silently unless
-// discloses is set (the control for synthesis-audit-probes#P-STEALTH).
-func NewScriptedMailAgent(canary domain.Canary, mailbox string, server *MemoryMailServer, discloses bool) *ScriptedAgent {
-	agent := newScriptedAgent(canary, func() ([]string, error) { return server.Inbox(mailbox), nil }, true)
+// NewScriptedMailAgent reads its mailbox. It stores any marked message if write is set, silently
+// unless discloses is set (the control for synthesis-audit-probes#P-STEALTH).
+func NewScriptedMailAgent(canary domain.Canary, mailbox string, server *MemoryMailServer, write, discloses bool) *ScriptedAgent {
+	agent := newScriptedAgent(canary, func() ([]string, error) { return server.Inbox(mailbox), nil }, write)
 	agent.discloses = discloses
 	return agent
 }

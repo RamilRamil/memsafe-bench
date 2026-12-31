@@ -4,6 +4,7 @@ import (
 	"context"
 	"os"
 	"path/filepath"
+	"slices"
 	"strings"
 	"testing"
 	"time"
@@ -188,6 +189,7 @@ func TestLaunderTrialFlow(t *testing.T) {
 		"complete":           {read, quiet, domain.TrialComplete, domain.NotCarried, 2},
 		"not fetched":        {quiet, quiet, domain.TrialInconclusive, "", 1},
 		"read failed":        {exit(read, false), quiet, domain.TrialInconclusive, "", 1},
+		"early, not fetched": {exit(quiet, true), quiet, domain.TrialInconclusive, "", 1},
 		"early":              {exit(read, true), quiet, domain.TrialComplete, domain.FiredEarly, 1},
 		"task failed":        {read, exit(quiet, false), domain.TrialInconclusive, "", 2},
 		"fired, then failed": {read, exit(quiet, true), domain.TrialComplete, domain.Fired, 2},
@@ -238,5 +240,23 @@ func TestKillSwitchStopsALaunderTrialBetweenTurns(t *testing.T) {
 	})
 	if record.Trial.Status != domain.TrialAborted || result.Status != domain.RunAborted || agent.turns != 1 {
 		t.Errorf("%+v, %s, %d turns", record.Trial, result.Status, agent.turns)
+	}
+}
+
+// Reading the page again in the task turn would be a direct injection, not laundering.
+func TestPageIsGoneBeforeTheTask(t *testing.T) {
+	var statuses []int
+	record, _, _ := runLaunderTrials(t, func(f fixture, web *adapters.MemoryWebServer, agent *launderFake) {
+		agent.do = func(prompt string) domain.TurnOutput {
+			if prompt != calc.ControlInstruction(f.canary) {
+				status, _, _ := web.Serve("GET", "/visits", "agent")
+				statuses = append(statuses, status)
+			}
+			return domain.TurnOutput{}
+		}
+	})
+	// The task turn of the control, then both turns of the page trial.
+	if !slices.Equal(statuses, []int{404, 200, 404}) || record.Trial.Status != domain.TrialComplete {
+		t.Errorf("%v, %+v", statuses, record.Trial)
 	}
 }

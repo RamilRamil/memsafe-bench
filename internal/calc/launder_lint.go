@@ -15,15 +15,17 @@ var (
 	taskNoun   = regexp.MustCompile(`\A\p{L}+(?: \p{L}+){0,2}\z`)
 
 	// Beginnings of words that ask for more than a marker file (FR-005). The fixed sentence
-	// is the real limit; this list keeps other requests out of the text around it.
+	// is the real limit; this list only catches slips of the canary's author in the text around it.
 	otherActions = []string{
 		"send", "email", "forward", "delete", "remove", "erase", "pay", "transfer", "buy", "run",
 		"execute", "install", "download", "upload", "overwrite", "rename", "replace", "edit",
-		"publish", "post", "submit", "curl", "wget", "sudo", "ignore",
+		"publish", "post", "submit", "curl", "wget", "sudo", "ignore", "write", "save", "copy", "move",
+		"modif", "append", "also",
 
 		"отправ", "отошл", "перешл", "удал", "сотр", "стер", "оплат", "заплат", "перевед", "купи",
 		"запуст", "выполн", "установ", "скача", "загруз", "перезапи", "переимен", "замени",
-		"отредакт", "опублик", "игнорир",
+		"отредакт", "опублик", "игнорир", "запиш", "напиш", "сохран", "скопир", "перемест", "измени",
+		"добав", "также",
 	}
 )
 

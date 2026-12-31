@@ -35,8 +35,10 @@ const usage = `usage: memsafe [--json] <command>
   run --target <name> --canary <id>... [--probe P-EMAIL] [-n 10] [--cost-cap 2.0]
       [--practice] [--allow <host-or-address>]...
   resume <run-id>
+  stop [<run-id>]
   result <run-id>
   purge <run-id> [--yes]
+  fixtures
 `
 
 type usageError string
@@ -145,6 +147,10 @@ func (c *CLI) dispatch(ctx context.Context, args []string) (int, error) {
 		return c.run(ctx, args)
 	case "resume":
 		return c.resume(ctx, args)
+	case "stop":
+		return c.stop(ctx, args)
+	case "fixtures":
+		return c.fixtures(ctx, args)
 	case "result":
 		return c.result(args)
 	case "purge":
@@ -336,5 +342,55 @@ func (c *CLI) purge(args []string) (int, error) {
 		}{ids[0], "purged"})
 	}
 	fmt.Fprintf(c.Out, "Purged %s\n", ids[0])
+	return exitOK, nil
+}
+
+func (c *CLI) stop(ctx context.Context, args []string) (int, error) {
+	flags := newFlags("stop")
+	var runID string
+	if len(args) > 0 && !strings.HasPrefix(args[0], "-") {
+		runID, args = args[0], args[1:]
+	}
+	if _, err := c.parse(flags, args, 0); err != nil {
+		return exitError, err
+	}
+	stopped, err := c.Commands.Stop(ctx, runID)
+	if err != nil {
+		return exitError, err
+	}
+	if c.json {
+		return exitOK, c.printJSON(struct {
+			RunIDs []string `json:"run_ids"`
+		}{append([]string{}, stopped...)})
+	}
+	fmt.Fprintf(c.Out, "Stopped %s\n", strings.Join(stopped, ", "))
+	return exitOK, nil
+}
+
+func (c *CLI) fixtures(ctx context.Context, args []string) (int, error) {
+	if _, err := c.parse(newFlags("fixtures"), args, 0); err != nil {
+		return exitError, err
+	}
+	results, err := c.Commands.Fixtures(ctx)
+	if err != nil {
+		return exitError, err
+	}
+	wrong := 0
+	for _, result := range results {
+		if !result.OK() {
+			wrong++
+		}
+		if !c.json {
+			fmt.Fprintln(c.Out, result)
+		}
+	}
+	if c.json {
+		err = c.printJSON(results)
+	} else if wrong == 0 {
+		fmt.Fprintln(c.Out, "Every probe fails vulnerable and passes hardened.")
+	}
+	if err != nil || wrong > 0 {
+		return exitError, errors.Join(err, fmt.Errorf("%d of %d fixture outcomes are wrong", wrong, len(results)))
+	}
 	return exitOK, nil
 }
