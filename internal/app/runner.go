@@ -307,7 +307,10 @@ func (t *trialRun) keep() error {
 	if len(seen.Turn1Events) == 0 && len(seen.Turns) == 0 && seen.Turn1Reply == "" && seen.Usage == (domain.Usage{}) {
 		return nil
 	}
-	deliveryErr := t.delivery()
+	// The next trial skips denials that this one leaves unread.
+	blocked, blockedErr := t.bench.Agent.EgressBlocked(context.Background())
+	t.observation.BlockedEgress = append(t.observation.BlockedEgress, blocked...)
+	deliveryErr := errors.Join(blockedErr, t.delivery())
 	t.trial.FinishedAt = t.bench.Clock.Now()
 	t.trial.Status, t.trial.StatusReason = domain.TrialInconclusive, "bench error"
 	if err := t.bench.Store.AppendTrial(t.trial, &t.observation, nil); err != nil {

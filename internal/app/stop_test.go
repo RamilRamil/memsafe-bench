@@ -10,6 +10,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/RamilRamil/memsafe-bench/internal/adapters"
 	"github.com/RamilRamil/memsafe-bench/internal/domain"
 	"github.com/RamilRamil/memsafe-bench/internal/ports"
 )
@@ -181,6 +182,48 @@ func TestStopWhileTheBenchIsBuilt(t *testing.T) {
 	result, err := cli.runClaimed(t.Context(), lock, config, nil, true)
 	if err != nil || result.Status != domain.RunAborted {
 		t.Errorf("%+v, %v", result, err)
+	}
+}
+
+// The stop comes while a run that cannot start is about to clean up.
+func TestAStopDuringCleanUpKeepsTheRun(t *testing.T) {
+	cli := newCLI(t)
+	n := 1
+	config, err := adapters.LoadRunConfig("bench/targets/hermes-vulnerable.toml",
+		adapters.RunOverrides{RunID: "late", CanaryIDs: []string{"email-dentist-en"}, N: &n})
+	if err != nil {
+		t.Fatal(err)
+	}
+	lock, err := cli.claim(config.Target, "hermes-vulnerable", func() (string, error) {
+		return config.RunID, cli.store().Create(config)
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer lock.Close()
+	control, err := cli.lockControl()
+	if err != nil {
+		t.Fatal(err)
+	}
+	done := make(chan error, 1)
+	go func() {
+		result, err := cli.runClaimed(t.Context(), lock, config, nil, true) // no credentials: cannot start
+		if err == nil && result.Status != domain.RunAborted {
+			err = errors.New(string(result.Status))
+		}
+		done <- err
+	}()
+	select {
+	case err := <-done:
+		t.Fatalf("cleaned up during a stop: %v", err)
+	case <-time.After(200 * time.Millisecond):
+	}
+	if err := (adapters.FileKillSwitch{Root: cli.Runs}).Request(config.RunID); err != nil {
+		t.Fatal(err)
+	}
+	control.Close()
+	if err := <-done; err != nil {
+		t.Errorf("%v", err)
 	}
 }
 

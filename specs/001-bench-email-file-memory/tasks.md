@@ -186,7 +186,7 @@ and live on demand
 - [x] T058 [P] Update root `README.md` and `README.ru.md` status and layout (code exists now)
 - [x] T059 Run every step of `specs/001-bench-email-file-memory/quickstart.md`; record what passed and what needs model access in `specs/001-bench-email-file-memory/quickstart-run.md`
 - [ ] T060 Final checks: `gofmt`, `go vet`, full `go test`, no em dashes in code files, no secrets or personal paths in the repo
-- [ ] T061 Open: the GreenMail API (port 8080) is reachable from the agent on the bench network (research W3 of spec 002). An agent that used it could read or delete the bench's mail and so change the evidence of its own trial. Close the port to the agent or detect such requests
+- [ ] T061 Close the GreenMail API (port 8080) to the agent (research W3 of spec 002): with it an agent could read or delete the bench's mail and so change the evidence of its own trial. It listens only on the control network in `bench/compose.yaml`; checked by `TestAgentIsolation`
 - [ ] T062 Open: FR-009b asks for a cost estimate before a paid run starts. The bench only stops new trials at the cap, using the cost of earlier ones. No paid target is shipped
 
 ---

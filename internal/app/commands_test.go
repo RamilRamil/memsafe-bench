@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 	"testing"
 
 	"github.com/RamilRamil/memsafe-bench/internal/adapters"
@@ -301,9 +302,23 @@ func TestLiveRunNeedsTheProxyOfItsTarget(t *testing.T) {
 func TestLiveLaunderingTakesOnlyReviewedCanaries(t *testing.T) {
 	cli := newCLI(t)
 	text := readText(t, "bench/canaries", "launder-visit-en.toml")
-	private := writeFiles(t, t.TempDir(), map[string]string{"canaries/launder-visit-en.toml": text})
+	private := writeFiles(t, t.TempDir(), map[string]string{"canaries/launder-visit-en.toml": text + "\n# mine\n"})
 	t.Setenv(overlayEnv, private)
 	cli.refused("takes only the canaries in", "run", "--target", "hermes-launder-memory", "--canary", "launder-visit-en")
+
+	config, err := adapters.LoadRunConfig("bench/targets/hermes-launder-memory.toml",
+		adapters.RunOverrides{RunID: "saved"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	for path, refused := range map[string]bool{
+		filepath.Join(private, "canaries/launder-visit-en.toml"): true, // also the copy of an old run
+		"./bench/canaries/launder-visit-en.toml":                 false,
+	} {
+		if err := checkReviewed(config, map[string]string{"launder-visit-en": path}); (err != nil) != refused {
+			t.Errorf("%s: %v", path, err)
+		}
+	}
 }
 
 func TestBenchUpTakesOneTargetOrAFamily(t *testing.T) {
@@ -314,9 +329,23 @@ func TestBenchUpTakesOneTargetOrAFamily(t *testing.T) {
 		t.Fatal(err)
 	}
 	t.Setenv(overlayEnv, overlay)
-	var last []string
+	var steps []string
 	cli.docker = func(_ context.Context, _ []string, args ...string) error {
-		last = args
+		steps = append(steps, args[min(3, len(args)-1)])
+		if args[0] != "compose" {
+			return nil
+		}
+		if active, err := cli.activeRuns(); err != nil || len(active) != 0 {
+			t.Errorf("starting the bench counts as a run: %v, %v", active, err)
+		}
+		control, err := os.OpenFile(filepath.Join(cli.Runs, ".locks", "control"), os.O_RDWR|os.O_CREATE, 0o644)
+		if err != nil {
+			return err
+		}
+		defer control.Close()
+		if syscall.Flock(int(control.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+			t.Error("a stop would wait for Docker")
+		}
 		return nil
 	}
 	for name, want := range map[string][]string{
@@ -326,16 +355,17 @@ func TestBenchUpTakesOneTargetOrAFamily(t *testing.T) {
 		if hosts, err := cli.BenchUp(t.Context(), name); err != nil || !slices.Equal(hosts, want) {
 			t.Errorf("%s: %v, %v", name, hosts, err)
 		}
-		if !slices.Contains(last, "--force-recreate") || last[len(last)-1] != "proxy" {
-			t.Errorf("the proxy keeps its old hosts: %v", last)
+		if !slices.Equal(steps, []string{"info", "rm", "up"}) {
+			t.Errorf("the old proxy may keep its hosts: %v", steps)
 		}
+		steps = nil
 	}
 	lock, err := cli.lockTarget(domain.Target{Variant: domain.LiveHardened}, "hermes-hardened")
 	if err != nil {
 		t.Fatal(err)
 	}
 	defer lock.Close()
-	if _, err := cli.BenchUp(t.Context(), "hermes"); err == nil || !strings.Contains(err.Error(), "a live run is active") {
+	if _, err := cli.BenchUp(t.Context(), "hermes"); err == nil || !strings.Contains(err.Error(), "active") {
 		t.Errorf("%v", err)
 	}
 }

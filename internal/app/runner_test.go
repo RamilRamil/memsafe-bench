@@ -276,6 +276,10 @@ func TestABenchErrorKeepsTheTrial(t *testing.T) {
 		records[0].Trial.StatusReason != "bench error" || records[0].Usage.TokensIn != 5 {
 		t.Errorf("%+v", records)
 	}
+	if files, err := filepath.Glob(filepath.Join(f.root, "run-1", "trials", "*", "egress.txt")); err != nil || len(files) != 1 ||
+		readText(t, files[0]) != "outside.invalid\n" {
+		t.Errorf("refused hosts are lost: %v, %v", files, err)
+	}
 }
 
 func TestCostCapStopsTheRun(t *testing.T) {

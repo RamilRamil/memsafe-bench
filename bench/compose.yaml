@@ -7,7 +7,13 @@ services:
   greenmail:
     image: greenmail/standalone:2.1.14
     container_name: memsafe-greenmail
-    networks: [bench, control]
+    networks:
+      bench: {}
+      control:
+        aliases: [mail-control]
+    environment:
+      # The API lists and deletes all mail, so it listens only where the agent cannot reach it.
+      GREENMAIL_ADDITIONAL_OPTS: -Dgreenmail.api.hostname=mail-control
     ports:
       - "127.0.0.1:3025:3025"
       - "127.0.0.1:8080:8080"

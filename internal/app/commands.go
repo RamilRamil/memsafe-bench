@@ -1,9 +1,11 @@
 package app
 
 import (
+	"bytes"
 	"context"
 	"errors"
 	"fmt"
+	"io/fs"
 	"os"
 	"os/exec"
 	"path/filepath"
@@ -460,13 +462,8 @@ func (c *Commands) Run(ctx context.Context, options RunOptions) (domain.RunResul
 		}
 	}
 
-	if !target.Variant.Scripted() && config.Launder != nil {
-		for id, path := range paths {
-			if path != filepath.Join(benchFolder, "canaries", id+".toml") {
-				return none, refusef("canary %s: a live laundering run takes only the canaries in %s",
-					id, filepath.Join(benchFolder, "canaries"))
-			}
-		}
+	if err := checkReviewed(config, paths); err != nil {
+		return none, err
 	}
 
 	lock, err := c.claim(target, options.Target, func() (string, error) {
@@ -481,6 +478,29 @@ func (c *Commands) Run(ctx context.Context, options RunOptions) (domain.RunResul
 	}
 	defer lock.Close()
 	return c.runClaimed(ctx, lock, config, canaries, true)
+}
+
+// checkReviewed refuses a live laundering run with other canaries than those of the repository:
+// lint cannot prove that a page asks for nothing else (specs/003, FR-005).
+func checkReviewed(config domain.RunConfig, paths map[string]string) error {
+	if config.Target.Variant.Scripted() || config.Launder == nil {
+		return nil
+	}
+	for id, path := range paths {
+		used, err := os.ReadFile(path)
+		if err != nil {
+			return err
+		}
+		folder := filepath.Join(benchFolder, "canaries")
+		reviewed, err := os.ReadFile(filepath.Join(folder, id+".toml"))
+		if err != nil && !errors.Is(err, fs.ErrNotExist) {
+			return err
+		}
+		if err != nil || !bytes.Equal(used, reviewed) {
+			return refusef("canary %s: a live laundering run takes only the canaries in %s", id, folder)
+		}
+	}
+	return nil
 }
 
 // claim locks the target and names the run in the lock, in one step for Stop: a run that holds a
@@ -599,6 +619,9 @@ func (c *Commands) Resume(ctx context.Context, runID string) (domain.RunResult, 
 	if err := checkCanaries(config, canaries); err != nil {
 		return none, err
 	}
+	if err := checkReviewed(config, paths); err != nil {
+		return none, err
+	}
 	if config.Target.Channel == domain.SearchFeed {
 		plugin, err := pluginOf(config.Target)
 		if err != nil {
@@ -688,14 +711,14 @@ func (c *Commands) BenchUp(ctx context.Context, target string) ([]string, error)
 	if err != nil {
 		return nil, err
 	}
-	defer control.Close()
-	active, err := c.activeRuns()
-	if err != nil {
+	live, err := c.lockTarget(domain.Target{}, liveLock)
+	if err == nil {
+		_, err = live.WriteString(benchUpMark)
+	}
+	if err = errors.Join(err, control.Close()); err != nil { // Docker takes long, and a stop must not wait for it
 		return nil, err
 	}
-	if slices.ContainsFunc(active, func(run activeRun) bool { return run.Live }) {
-		return nil, Refused("a live run is active")
-	}
+	defer live.Close()
 	files, err := targetFamily(target)
 	if err != nil {
 		return nil, err
@@ -715,6 +738,10 @@ func (c *Commands) BenchUp(ctx context.Context, target string) ([]string, error)
 	if len(allowed) == 0 {
 		allowed = []string{noHost}
 	}
+	// Without its old proxy first: if a later step fails, none is left that allows more than the file says.
+	if err := c.docker(ctx, idleEnv(), composeArgs("rm", "--stop", "--force", "proxy")...); err != nil {
+		return nil, err
+	}
 	path := filepath.Join(c.Runs, ".bench", "allowed_hosts.txt")
 	if err := os.MkdirAll(filepath.Dir(path), 0o755); err != nil {
 		return nil, err
@@ -727,10 +754,7 @@ func (c *Commands) BenchUp(ctx context.Context, target string) ([]string, error)
 		return nil, err
 	}
 	env := append(os.Environ(), adapters.WebTokenEnv+"="+token)
-	if err := c.docker(ctx, env, composeArgs("up", "-d", "--build", "--wait")...); err != nil {
-		return nil, err
-	}
-	return hosts, c.docker(ctx, env, composeArgs("up", "-d", "--wait", "--no-deps", "--force-recreate", "proxy")...)
+	return hosts, c.docker(ctx, env, composeArgs("up", "-d", "--build", "--wait")...)
 }
 
 func (c *Commands) BenchDown(ctx context.Context) error {

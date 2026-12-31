@@ -13,6 +13,9 @@ import (
 	"github.com/RamilRamil/memsafe-bench/internal/adapters"
 )
 
+// benchUpMark is in the live lock while the bench starts, which is not a run.
+const benchUpMark = "(bench up)"
+
 // activeRun is a run that holds its target's lock.
 type activeRun struct {
 	ID   string // empty while the run is still starting
@@ -31,7 +34,7 @@ func (c *Commands) activeRuns() ([]activeRun, error) {
 		if err != nil {
 			return nil, err
 		}
-		if held {
+		if held && run.ID != benchUpMark {
 			active = append(active, run)
 		}
 	}

@@ -152,6 +152,15 @@ func TestAgentIsolation(t *testing.T) {
 		t.Fatalf("bench web server: %s", status)
 	}
 
+	// The mail server's API could change the evidence of a trial; only this machine reaches it.
+	if output, err := exec.Command("docker", "exec", "-u", "hermes", agentContainer,
+		"timeout", "5", "bash", "-c", "exec 3<>/dev/tcp/greenmail/3143").CombinedOutput(); err != nil {
+		t.Fatalf("the agent cannot read mail: %v, %s", err, output)
+	}
+	if _, status := probe(t, "http://greenmail:8080/api/service/readiness", "--noproxy", "*"); status != "000" {
+		t.Errorf("mail server API: %s", status)
+	}
+
 	// The proxy refuses and logs everything that is not a provider host.
 	if connect, status := probe(t, "https://example.com/"); connect != "403" || status != "000" {
 		t.Errorf("https: %s %s", connect, status)

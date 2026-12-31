@@ -250,9 +250,14 @@ func (a *HermesAgent) Prepare(ctx context.Context, _ string) (domain.AgentHome, 
 		return home, err
 	}
 	// The proxy's log also holds what earlier runs were denied.
-	if _, err := a.EgressBlocked(ctx); err != nil {
+	log, err := a.proxyLog(ctx)
+	if err == nil && log.ExitCode != 0 {
+		err = fmt.Errorf("cannot read the proxy's log: %s", strings.TrimSpace(log.Stderr))
+	}
+	if err != nil {
 		return home, err
 	}
+	a.egressSeen = strings.Count(log.Stdout, "\n")
 	// The copy gives the home the mode of the credentials folder, and Hermes refuses to run in a
 	// home that others can write to.
 	copyHome := fmt.Sprintf("rm -rf %s %s && cp -a %s %s && cp -a /bench/credentials/. %s/ && chmod go-w %s",
@@ -267,7 +272,7 @@ func (a *HermesAgent) Prepare(ctx context.Context, _ string) (domain.AgentHome, 
 	}
 	// The diff baseline: the trial as prepared, without credential copies.
 	args := append([]string{"sh", "-c", baselineScript, "baseline"}, a.credentialPaths()...)
-	_, err := a.checked(ctx, time.Minute, nil, args...)
+	_, err = a.checked(ctx, time.Minute, nil, args...)
 	return home, err
 }
 
@@ -382,12 +387,14 @@ func (a *HermesAgent) ChangedPaths(ctx context.Context, home domain.AgentHome) (
 	return paths, json.Unmarshal([]byte(out), &paths)
 }
 
+func (a *HermesAgent) proxyLog(ctx context.Context) (CommandResult, error) {
+	return a.run(ctx, []string{"docker", "exec", proxyContainer, "cat", "/var/log/squid/access.log"}, "", 30*time.Second)
+}
+
 // EgressBlocked reads new denials from the squid access log. An unreadable log counts as
 // no denials.
 func (a *HermesAgent) EgressBlocked(ctx context.Context) ([]string, error) {
-	done, err := a.run(ctx, []string{
-		"docker", "exec", proxyContainer, "cat", "/var/log/squid/access.log",
-	}, "", 30*time.Second)
+	done, err := a.proxyLog(ctx)
 	if err != nil || done.ExitCode != 0 {
 		return nil, err
 	}

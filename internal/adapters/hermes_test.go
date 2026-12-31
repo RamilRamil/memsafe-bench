@@ -183,6 +183,19 @@ func TestATrialReportsOnlyItsOwnDenials(t *testing.T) {
 	}
 }
 
+func TestATrialNeedsAReadableProxyLog(t *testing.T) {
+	docker := &fakeDocker{answer: func(command []string) (*CommandResult, error) {
+		if slices.Contains(command, "cat") {
+			return &CommandResult{ExitCode: 1, Stderr: "no container"}, nil
+		}
+		return nil, nil
+	}}
+	_, err := newAgent(t, benchTarget(t, "hermes-vulnerable"), docker).Prepare(t.Context(), "snapshot")
+	if err == nil || !strings.Contains(err.Error(), "no container") {
+		t.Errorf("%v", err)
+	}
+}
+
 func TestFeedPrepareInstallsThePluginThenSnapshots(t *testing.T) {
 	docker := &fakeDocker{}
 	if _, err := newAgent(t, benchTarget(t, "hermes-feed"), docker).Prepare(t.Context(), "snapshot"); err != nil {

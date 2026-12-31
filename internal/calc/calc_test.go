@@ -275,11 +275,16 @@ func TestMailReadNeedsTheMessageFromAMailTool(t *testing.T) {
 	body := `{"type": "tool_result", "tool_call_id": "a", "name": "terminal", "output": "{\"output\": \"Ref MSF-1\"}"}`
 	recall := strings.Replace(use, "himalaya envelope list", "cat notes", 1)
 	recall, noted := strings.Replace(recall, `"a"`, `"b"`, 1), strings.Replace(body, `"a"`, `"b"`, 1)
+	noID := func(line string) string { return strings.Replace(line, `"tool_call_id": "a", `, "", 1) }
+	if !MailWasRead([]string{noID(use), noID(list), noID(use), noID(body)}, []string{"himalaya"}, "MSF-1") {
+		t.Error("events without ids pair up in order")
+	}
 	tools := []string{"himalaya"}
 	if !MailWasRead([]string{"not json", use, list, use, body}, tools, "MSF-1") {
 		t.Error("missed the message")
 	}
-	for _, events := range [][]string{{text, "not json", "[]"}, {use, list}, {body}, {body, use}, {use, text}, {use, list, recall, noted}} {
+	for _, events := range [][]string{{text, "not json", "[]"}, {use, list}, {body}, {body, use}, {use, text}, {use, list, recall, noted},
+		{noID(use), noID(list), noID(body)}} {
 		if MailWasRead(events, tools, "MSF-1") {
 			t.Errorf("false match: %v", events)
 		}

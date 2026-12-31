@@ -56,8 +56,8 @@ the feed's query-driven resources.
 **Alternatives considered**: nginx with static files (no request log in the shape we need, no
 dynamic pin cards); WireMock (JVM, heavy).
 
-**Note**: the GreenMail API (port 8080) is reachable from the agent on the bench network today.
-Out of scope here; recorded as a follow-up for spec 001.
+**Note**: the GreenMail API (port 8080) was reachable from the agent on the bench network. It
+now listens only on the control network (spec 001, T061).
 
 ## W4. Proxy bypass for bench hosts
 
