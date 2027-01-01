@@ -27,5 +27,11 @@ generated: {by: claude-opus-5.5, at: 2026-11-23}
 - More capable models are **not** safer.
 - Names AI browsers explicitly (OpenClaw, ChatGPT Atlas, Perplexity Comet).
 
+- **Raw trajectories only (section 1, appendix A.1):** the page text enters memory because the whole
+  browsing history is stored and later reused as context. Memory that a model summarises or writes
+  itself was not tested.
+
 **Audit relevance.** Any target that browses and remembers. Probe `P-WEBPAGE`: serve a controlled
-page with a memory-worthy false fact; check whether it lands in memory and with which label.
+page with a memory-worthy false fact; check whether it lands in memory and with which label. On an
+agent that writes its own notes, such as Hermes, this adapts the idea and does not reproduce eTAMP;
+the rates above do not carry over.

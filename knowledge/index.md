@@ -28,12 +28,15 @@ generated: {by: claude-opus-5.5, at: 2026-11-23}
 - [Provenance laundering](concepts/provenance-laundering.md)
 - [Content vs origin](concepts/content-vs-origin.md)
 - [Corruption without attacker](concepts/non-adversarial-corruption.md)
+- [Storing and acting are separate](concepts/storage-execution-dissociation.md)
+- [Three levels of poisoning](concepts/poisoning-difficulty-ladder.md)
+- [Memory formation poisoning](concepts/memory-formation-poisoning.md)
 
 ## Attacks
 - [AgentPoison](attacks/agentpoison.md) · [MINJA](attacks/minja.md) · [eTAMP](attacks/etamp.md) ·
   [LUCID](attacks/lucid.md) · [Claws / MemGhost](attacks/claws-memghost.md) ·
   [FARMA](attacks/farma.md) · [Agent Data Injection](attacks/agent-data-injection.md) ·
-  [Cross-agent campaigns](attacks/cross-agent-campaigns.md)
+  [Cross-agent campaigns](attacks/cross-agent-campaigns.md) · [Trojan Hippo](attacks/trojan-hippo.md)
 
 ## Defenses
 - Does not work / unreliable: [content filters](defenses/content-filters.md) ·

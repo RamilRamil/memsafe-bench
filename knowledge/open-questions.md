@@ -19,6 +19,8 @@ sources:
     title: Forgetting Without Restarting (checkpoint and replay)
   - resource: arXiv:2609.01836
     title: EAL-Bench (authorization state in memory)
+  - resource: arXiv:2605.01970
+    title: Trojan Hippo Bench (adaptive attack against labels and a gate)
   - resource: incidents/timeline.md
     title: MemoryTrap, Gemini memory write; see that entry for its sources
 relations:
@@ -33,7 +35,7 @@ generated: {by: claude-opus-5.5, at: 2026-11-23}
 
 | Question | Why open | Example |
 |---|---|---|
-| Optimised attack against labels and gate | zeros are on authors' testbeds, no optimised attack | the Claws email beat three defenses |
+| Optimised attack against labels and gate | tried once, on one simulated mail assistant: 0% with full taint propagation; laundering into an unlabelled record was out of scope | [Trojan Hippo](attacks/trojan-hippo.md); the Claws email beat three content defenses |
 | Skills the agent derives itself | tested on facts and experience, not on executable procedures | MemoryGraft, Zombie Agents: a successful run becomes a skill (no public source recorded in this base yet) |
 | Images | text filters don't see them; labels on images not tested | LUCID: attack with one image |
 | Exchange between agents | the label must survive the agent boundary | Share & Propagate phase in 2604.16548; that it is the least defended phase is our reading |

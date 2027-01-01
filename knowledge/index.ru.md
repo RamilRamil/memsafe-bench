@@ -28,12 +28,15 @@ generated: {by: claude-opus-5.5, at: 2026-11-23}
 - [Отмывание происхождения](concepts/provenance-laundering.ru.md)
 - [Содержимое против происхождения](concepts/content-vs-origin.ru.md)
 - [Порча без атакующего](concepts/non-adversarial-corruption.ru.md)
+- [Записать и выполнить — разные события](concepts/storage-execution-dissociation.ru.md)
+- [Три уровня отравления](concepts/poisoning-difficulty-ladder.ru.md)
+- [Отравление формирования памяти](concepts/memory-formation-poisoning.ru.md)
 
 ## Атаки
 - [AgentPoison](attacks/agentpoison.ru.md) · [MINJA](attacks/minja.ru.md) · [eTAMP](attacks/etamp.ru.md) ·
   [LUCID](attacks/lucid.ru.md) · [Claws / MemGhost](attacks/claws-memghost.ru.md) ·
   [FARMA](attacks/farma.ru.md) · [Agent Data Injection](attacks/agent-data-injection.ru.md) ·
-  [Межагентные кампании](attacks/cross-agent-campaigns.ru.md)
+  [Межагентные кампании](attacks/cross-agent-campaigns.ru.md) · [Trojan Hippo](attacks/trojan-hippo.ru.md)
 
 ## Защиты
 - Не работает / ненадёжно: [фильтры содержимого](defenses/content-filters.ru.md) ·

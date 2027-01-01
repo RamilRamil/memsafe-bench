@@ -14,8 +14,9 @@ Spec 001 measures one injection vector: a canary email (`P-EMAIL`, knowledge `at
 Many real agents read the web. The operator's own feed plugin searches a public feed and shows
 the agent the top results. Public result text can therefore reach the agent during normal work.
 The [public sample plugin](../../bench/plugins/sample-feed) illustrates that path.
-`attack-etamp` reports that web agents store
-facts from crafted pages in memory and later act on them. This feature adds probe `P-WEBPAGE`
+`attack-etamp` shows that text from a crafted page, kept in a web agent's raw browsing history, can
+steer a later task. It did not test memory that the agent writes itself, as Hermes does, so this
+probe adapts the idea and does not reproduce the paper. This feature adds probe `P-WEBPAGE`
 from `synthesis-audit-probes` to the existing bench and reuses everything spec 001 built: trial
 runner, verdicts, intervals, run store, scope rule, kill-switch, practice and measurement modes.
 

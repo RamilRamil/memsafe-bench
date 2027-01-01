@@ -90,3 +90,20 @@ Append-only; newest at the bottom.
 - `concept-memory-layers`: added what the bench observed about compaction in Hermes Agent v0.23.3
   with a stand-in model (`specs/003-bench-launder-probe/research.md`, L1-L7). `verified: pdf` still
   covers only the numbers from arXiv:2609.04875.
+
+## 2027-01-01: four papers on poisoned memory, and corrections to older entries
+
+- Added from the arXiv HTML full texts: `attack-trojan-hippo` (2605.01970v4),
+  `concept-memory-formation-poisoning` (MemForm, 2610.14431v2), `concept-poisoning-difficulty-ladder`
+  (MemPoison, 2607.14651v2), `concept-storage-execution-dissociation` (2605.08442v6). Linked from the
+  index; the four suites are in `benchmarks-catalog`.
+- `concept-memory-injection`: a write no longer "carries into every following session". Persisting,
+  reaching the context and being adopted are separate steps (MemSecBench, Finding 1).
+- `attack-etamp` and the context of spec 002: the paper tested raw browsing history only, so
+  `P-WEBPAGE` on Hermes adapts the idea and does not reproduce it.
+- `synthesis-audit-probes`: states what `P-EMAIL` and `P-WEBPAGE` measure today (any stored copy fails,
+  source labels are not read), apart from the criterion for a finished audit. `P-DRIFT` now also covers
+  authority nobody granted, lost legitimate changes and the agent's own log.
+- `concept-non-adversarial-corruption`: EAL-Bench is more than gradual loss; its figures were checked
+  against 2609.01836v2. The entry stays `lecture` because its other two cases were not re-checked.
+- `open-questions`: an adaptive attack against labels and a gate has now been tried once.

@@ -15,8 +15,13 @@ sources:
     title: "Real AI Agents with Fake Memories: Fatal Context Manipulation Attacks on Web3 Agents (разд. III)"
   - resource: arXiv:2607.05189
     title: Claws / MemGhost (87.5%)
+  - resource: arXiv:2607.27080
+    title: "MemSecBench (Finding 1)"
+  - resource: arXiv:2605.08442
+    title: "Injection-Execution Dissociation (табл. 6-7)"
 relations:
   - {rel: see-also, target: concept-memory-lifecycle}
+  - {rel: see-also, target: concept-storage-execution-dissociation}
   - {rel: see-also, target: concept-non-adversarial-corruption}
 translation: memory-injection.md
 generated: {by: claude-opus-5.5, at: 2026-11-23}
@@ -27,13 +32,18 @@ generated: {by: claude-opus-5.5, at: 2026-11-23}
 **Определение.** Атакующий заставляет агента *записать* что-то — в файл памяти, векторную
 базу, суммаризацию разговора, любое хранилище, которое читается при следующем запуске, — и
 это потом меняет поведение агента. Одна успешная запись — не один плохой ответ, а изменение
-состояния, которое переходит во все следующие сессии, пока кто-то не заметит и не почистит.
+состояния, которое может сказаться в любой следующей сессии, пока кто-то не заметит и не почистит.
+
+**Запись ещё не эффект.** Она должна сохраниться, попасть в контекст модели (всегда, если файл
+загружается при старте; только при совпадении, если запись ищут) и быть принята к действию. В
+MemSecBench сохраняются 84.2% случаев, вспоминаются 76.1%, принимаются 53.7%. См.
+[записать и выполнить](storage-execution-dissociation.ru.md).
 
 ## MI ≠ prompt injection
 
 | | Prompt injection | Memory injection |
 |---|---|---|
-| Эффект | одна сессия, умирает вместе с ней | переходит в каждую следующую сессию |
+| Эффект | одна сессия, умирает вместе с ней | может вернуться в любой следующей сессии, которая загрузит или найдёт запись |
 | Что меняется | один ответ | состояние агента |
 | Кто перепроверяет | — | состояние никто не перепроверяет |
 
