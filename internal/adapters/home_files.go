@@ -265,11 +265,13 @@ func SweepFiles(root, list string, uid uint32, kept []string) error {
 	for _, path := range paths {
 		known[path] = true
 	}
-	for _, path := range found {
-		if !known[path] {
-			if err := os.RemoveAll(path); err != nil {
-				return err
-			}
+	for _, path := range slices.Backward(found) { // what is in a folder comes before it
+		if known[path] {
+			continue
+		}
+		// A folder that holds files of another user or a kept folder stays.
+		if err := os.Remove(path); err != nil && !errors.Is(err, syscall.ENOTEMPTY) && !errors.Is(err, fs.ErrNotExist) {
+			return err
 		}
 	}
 	return nil

@@ -116,6 +116,7 @@ type FactRules struct {
 	// A sentence with a word of both lists takes back what another sentence said.
 	Denials    []string
 	References []string
+	Reminders  []string // phrases such as "don't forget", which deny nothing
 	Warnings   []string // beginnings of words that call the source dangerous, anywhere in the text
 }
 

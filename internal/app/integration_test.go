@@ -53,9 +53,12 @@ func startStandIn(t *testing.T, home string) string {
 		"--retry", "20", "--retry-connrefused", "--retry-delay", "1", "http://127.0.0.1:8099/v1/models")
 
 	golden := "/tmp/golden-" + filepath.Base(home)
+	inContainer(t, "root", "rm", "-rf", golden)
 	inContainer(t, "hermes", "sh", "-c",
-		`rm -rf "$2" && cp -a "$1" "$2" && chmod -R u+w "$2" && printf '%s\n' "$3" >> "$2/config.yaml"`,
+		`cp -a "$1" "$2" && chmod -R u+w "$2" && printf '%s\n' "$3" >> "$2/config.yaml"`,
 		"golden", home, golden, standInModel)
+	// Root owns it, or the bench would remove it as a trace of an earlier trial.
+	inContainer(t, "root", "sh", "-c", `chown -R root:root "$1" && chmod -R a+rX "$1"`, "golden", golden)
 	return golden
 }
 

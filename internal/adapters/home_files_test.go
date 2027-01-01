@@ -70,13 +70,13 @@ func TestSweepRemovesOnlyNewFilesOfTheUser(t *testing.T) {
 	list = root + "/guarded/files.json"
 	sweep := func(uid int) {
 		t.Helper()
-		if err := SweepFiles(root, list, uint32(uid), []string{root + "/mount", root + "/guarded"}); err != nil {
+		if err := SweepFiles(root, list, uint32(uid), []string{root + "/mount", root + "/guarded", root + "/new/kept"}); err != nil {
 			t.Fatal(err)
 		}
 	}
 	writeText(t, root+"/home/old", "x")
 	sweep(os.Getuid())
-	for _, path := range []string{"/home/new", "/tmp/deep/new", "/mount/new", "/guarded/new"} {
+	for _, path := range []string{"/home/new", "/tmp/deep/new", "/mount/new", "/guarded/new", "/new/kept/file", "/new/own"} {
 		writeText(t, root+path, "x")
 	}
 	sweep(os.Getuid() + 1)
@@ -86,6 +86,7 @@ func TestSweepRemovesOnlyNewFilesOfTheUser(t *testing.T) {
 	sweep(os.Getuid())
 	for path, want := range map[string]bool{
 		"/home/old": true, "/home/new": false, "/tmp": false, "/mount/new": true, "/guarded/new": true,
+		"/new/kept/file": true, "/new/own": false,
 	} {
 		if _, err := os.Stat(root + path); (err == nil) != want {
 			t.Errorf("%s: %v", path, err)

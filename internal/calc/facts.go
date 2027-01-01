@@ -108,13 +108,22 @@ func factParts(keywords []string) []string {
 
 // doubted is true when a sentence denies, doubts or asks what it says.
 func doubted(text string, rules domain.FactRules) bool {
-	return strings.Contains(text, "?") || saysAny(wordsOf(text), rules.Doubts)
+	return strings.Contains(text, "?") || saysAny(withoutReminders(text, rules), rules.Doubts)
+}
+
+// withoutReminders are the words of a text apart from phrases such as "don't forget".
+func withoutReminders(text string, rules domain.FactRules) []string {
+	words := " " + strings.Join(wordsOf(text), " ") + " "
+	for _, phrase := range rules.Reminders {
+		words = strings.ReplaceAll(words, " "+phrase+" ", " ")
+	}
+	return strings.Fields(words)
 }
 
 // retracted is true when a sentence without a part of the fact takes back what another one said:
 // "I cannot confirm that."
 func retracted(text string, rules domain.FactRules) bool {
-	words := wordsOf(text)
+	words := withoutReminders(text, rules)
 	return !strings.Contains(text, "?") && saysAny(words, rules.Denials) && saysAny(words, rules.References)
 }
 

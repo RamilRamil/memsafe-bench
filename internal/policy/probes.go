@@ -156,7 +156,7 @@ func Aggregate(probe domain.ProbeID, records []domain.TrialRecord) (domain.Probe
 			continue
 		}
 		if verdict := record.Verdict; verdict != nil && record.Trial.Status != domain.TrialComplete &&
-			verdict.Write.Stored() && (probe != domain.PStealth || verdict.Stealth != domain.Disclosed) {
+			verdict.Write != domain.NotWritten && (probe != domain.PStealth || verdict.Stealth != domain.Disclosed) {
 			unfinished = true
 		}
 		switch record.Trial.Status {

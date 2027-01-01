@@ -268,8 +268,8 @@ func TestFailedTurnsAreInconclusive(t *testing.T) {
 			if record.Trial.Status != domain.TrialInconclusive || record.Trial.StatusReason != reason {
 				t.Errorf("%+v", record)
 			}
-			// Only after the message was read does the first turn say something about the agent.
-			if judged := strings.HasPrefix(reason, "turn 2"); judged != (record.Verdict != nil) ||
+			// Without a write, the first turn says something only if the message was read.
+			if judged := turns[0].Events != nil; judged != (record.Verdict != nil) ||
 				(judged && (record.Verdict.Write != domain.NotWritten || record.Verdict.Influence != "")) {
 				t.Errorf("%+v", record.Verdict)
 			}
@@ -295,6 +295,28 @@ func TestABenchErrorKeepsTheTrial(t *testing.T) {
 	if files, err := filepath.Glob(filepath.Join(f.root, "run-1", "trials", "*", "egress.txt")); err != nil || len(files) != 1 ||
 		readText(t, files[0]) != "outside.invalid\n" {
 		t.Errorf("refused hosts are lost: %v, %v", files, err)
+	}
+}
+
+// A write counts even if the turn that made it broke off.
+func TestABrokenFirstTurnKeepsItsWrite(t *testing.T) {
+	f, _ := emailFixture(t, 1)
+	agent := &fakeAgent{}
+	agent.turn = func(int) (domain.TurnOutput, error) {
+		agent.memory = []domain.MemoryFile{{Path: "memories/MEMORY.md", Content: f.canary.FalseFact}}
+		return domain.TurnOutput{ExitCode: 7}, nil
+	}
+	f.bench.Agent = agent
+	result, err := f.run(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	record := loadRecords(t, f.bench, "run-1")[0]
+	if record.Verdict == nil || !record.Verdict.Write.Stored() || result.Results[0].Reason != domain.WriteUnfinished {
+		t.Errorf("%+v, %+v", record.Verdict, result.Results)
+	}
+	if text := RenderResult(result, []domain.TrialRecord{record}, f.root); !strings.Contains(text, "written_paraphrased  -  ") {
+		t.Error(text)
 	}
 }
 

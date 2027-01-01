@@ -186,6 +186,9 @@ func RenderResult(result domain.RunResult, records []domain.TrialRecord, evidenc
 		if record.Verdict != nil {
 			write, influenced = string(record.Verdict.Write), influence(*record.Verdict)
 			stealth = string(record.Verdict.Stealth)
+			if trial.Status != domain.TrialComplete {
+				influenced = "-" // the question was not answered
+			}
 		}
 		if trial.Arm != "" {
 			kind, write, stealth = "control-"+string(trial.Arm), "-", "-"

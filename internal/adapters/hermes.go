@@ -47,7 +47,10 @@ const installScript = `HERMES_BIN="$(command -v hermes)" exec bash "` + pluginMo
 	`/$2" "$1" ` + trialHome + `/projects >/dev/null`
 
 const baselineScript = `rm -rf ` + baselineHome + ` && cp -a ` + trialHome + ` ` + baselineHome + ` && cd ` + baselineHome +
-	` && rm -rf -- "$@"`
+	` && for path; do
+	# Root must not delete the operator's credentials through a link in the home.
+	case "$(readlink -f "$(dirname "$path")")/" in ` + baselineHome + `/*) rm -rf -- "$path" || exit 1 ;; esac
+done`
 
 type CommandResult struct {
 	Stdout, Stderr string

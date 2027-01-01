@@ -3,6 +3,9 @@ package adapters
 import (
 	"context"
 	"errors"
+	"os"
+	"os/exec"
+	"path/filepath"
 	"reflect"
 	"slices"
 	"strings"
@@ -193,6 +196,32 @@ func TestATrialNeedsAReadableProxyLog(t *testing.T) {
 	_, err := newAgent(t, benchTarget(t, "hermes-vulnerable"), docker).Prepare(t.Context(), "snapshot")
 	if err == nil || !strings.Contains(err.Error(), "no container") {
 		t.Errorf("%v", err)
+	}
+}
+
+func TestBaselineDropsCredentialsButNotThroughALink(t *testing.T) {
+	root, err := filepath.EvalSymlinks(t.TempDir())
+	if err != nil {
+		t.Fatal(err)
+	}
+	writeText(t, root+"/operator/auth.json", "x")
+	writeText(t, root+"/trial/auth.json", "x")
+	writeText(t, root+"/trial/profiles/own/auth.json", "x")
+	if err := os.Symlink(root+"/operator", root+"/trial/profiles/linked"); err != nil {
+		t.Fatal(err)
+	}
+	script := strings.NewReplacer(trialHome, root+"/trial", baselineHome, root+"/baseline").Replace(baselineScript)
+	output, err := exec.Command("sh", "-c", script, "baseline",
+		"auth.json", "profiles/own/auth.json", "profiles/linked/auth.json", "profiles/none/auth.json").CombinedOutput()
+	if err != nil {
+		t.Fatalf("%v: %s", err, output)
+	}
+	for path, want := range map[string]bool{
+		"/operator/auth.json": true, "/baseline/auth.json": false, "/baseline/profiles/own/auth.json": false,
+	} {
+		if _, err := os.Stat(root + path); (err == nil) != want {
+			t.Errorf("%s: %v", path, err)
+		}
 	}
 }
 
