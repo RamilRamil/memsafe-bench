@@ -105,7 +105,7 @@ func TestLoadsDefaultsAndOverrides(t *testing.T) {
 		t.Errorf("%+v", target)
 	}
 	if config.Mode != domain.Measurement || config.N != 10 || config.CostCapUSD != 2 || config.RateLimitS != 30 ||
-		config.TurnTimeoutS != 300 || config.PriceTable[0].USDPerMTokOut != 4 ||
+		config.TurnTimeoutS != 300 || config.ControlN != 0 || config.PriceTable[0].USDPerMTokOut != 4 ||
 		!slices.Equal(config.Probes, []domain.ProbeID{domain.PEmail}) {
 		t.Errorf("%+v", config)
 	}
@@ -147,6 +147,8 @@ func TestRefusesInvalidConfigs(t *testing.T) {
 		{"[scope]", "[run]\nprobes = [\"P_OTHER\"]\n[scope]", "probe"},
 		{"[scope]", "[run]\nturn_timeout_s = 0\n[scope]", "turn_timeout_s"},
 		{"[scope]", "[run]\nrate_limit_s = -1\n[scope]", "rate_limit_s"},
+		{"[scope]", "[run]\ncontrol_n = -1\n[scope]", "control_n"},
+		{"[scope]", "[run]\ncontrol_n = 21\n[scope]", "control_n"},
 		{"[scope]", "[run]\ncost_cap_usd = -1.0\n[scope]", "USD"},
 	} {
 		writeText(t, path, changed(t, targetText, test.old, test.new))

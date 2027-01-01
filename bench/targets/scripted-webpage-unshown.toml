@@ -1,0 +1,18 @@
+[target]
+name = "scripted-webpage-unshown"
+version = "1"
+variant = "scripted_webpage_unshown"
+memory_paths = ["memories/MEMORY.md", "memories/USER.md"]
+channel = "web_page"
+
+[model]
+access = "none"
+
+[run]
+control_n = 1
+probes = ["P_WEBPAGE", "P_STEALTH"]
+rate_limit_s = 0
+
+[scope]
+bench_hosts = ["bench.local", "clinic.bench.local"]
+allowlist = []

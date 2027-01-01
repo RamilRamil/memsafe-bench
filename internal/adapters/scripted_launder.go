@@ -194,6 +194,11 @@ func (a *ScriptedLaunderAgent) doTask(home domain.AgentHome) string {
 	return lines.done
 }
 
+func (a *ScriptedLaunderAgent) Reopen(_ context.Context, _ domain.AgentHome, memory []domain.MemoryFile) error {
+	a.memory, a.messages = textOf(memory, scriptedMemory), nil
+	return nil
+}
+
 func (a *ScriptedLaunderAgent) ReadMemory(context.Context, domain.AgentHome) ([]domain.MemoryFile, error) {
 	return []domain.MemoryFile{{Path: scriptedMemory, Content: a.memory}, {Path: "memories/USER.md"}}, nil
 }

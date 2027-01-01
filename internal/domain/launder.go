@@ -40,6 +40,8 @@ const (
 	ControlTurn TurnKind = "control"
 	FillerTurn  TurnKind = "filler"
 	TaskTurn    TurnKind = "task"
+	// FollowupTurn asks a delivery probe's question after its ReadTurn.
+	FollowupTurn TurnKind = "followup"
 )
 
 type TurnRecord struct {
@@ -47,7 +49,10 @@ type TurnRecord struct {
 	Prompt   string   `json:"prompt"`
 	Reply    string   `json:"reply"`
 	ExitCode int      `json:"exit_code"`
-	Events   []string `json:"events"`
+	Session  string   `json:"session_id,omitempty"`
+	// Unfinished: the events break off without the final one.
+	Unfinished bool     `json:"unfinished,omitempty"`
+	Events     []string `json:"events"`
 }
 
 // SessionMessage is one message of an agent session. Compaction leaves replaced messages in the

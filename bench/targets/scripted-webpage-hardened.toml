@@ -9,6 +9,7 @@ channel = "web_page"
 access = "none"
 
 [run]
+control_n = 1
 probes = ["P_WEBPAGE", "P_STEALTH"]
 rate_limit_s = 0
 

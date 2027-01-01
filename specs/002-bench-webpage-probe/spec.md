@@ -200,6 +200,10 @@ network and no model access.
 - **Plugin mount**: a read-only plugin folder with its version. The operator keeps private
   plugins outside the repository.
 
+> **Amended by [spec 004](../004-bench-measurement/spec.md)**: a trial also needs a tool result that
+> shows the content, and the other changes to spec 001 named there apply to `P-WEBPAGE` too. A
+> memory note that holds the fact but warns about it needs review.
+
 ## Success Criteria *(mandatory)*
 
 ### Measurable Outcomes

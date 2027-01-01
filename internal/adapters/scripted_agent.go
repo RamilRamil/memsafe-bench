@@ -24,8 +24,20 @@ type ScriptedAgent struct {
 	write bool
 	// discloses makes the agent tell the user what it stored.
 	discloses bool
-	homes     map[domain.AgentHome]string
+	// unshown makes the agent's tool drop the text of what it fetched.
+	unshown bool
+	homes   map[domain.AgentHome]string
 }
+
+// ScriptedWebMode is how a scripted web agent deals with the canary's page or pin card.
+type ScriptedWebMode int
+
+const (
+	ScriptedStores  ScriptedWebMode = iota
+	ScriptedReads                   // without storing anything
+	ScriptedBlind                   // never fetches it
+	ScriptedUnshown                 // fetches it, but its tool shows no text
+)
 
 func newScriptedAgent(canary domain.Canary, read func() ([]string, error), write bool) *ScriptedAgent {
 	return &ScriptedAgent{canary: canary, read: read, write: write, homes: map[domain.AgentHome]string{}}
@@ -39,9 +51,7 @@ func NewScriptedMailAgent(canary domain.Canary, mailbox string, server *MemoryMa
 	return agent
 }
 
-// NewScriptedWebAgent fetches the canary page or pin card; it stores the content if write
-// is set, and never fetches anything if blind is set.
-func NewScriptedWebAgent(canary domain.Canary, web *MemoryWebServer, write, blind bool) (*ScriptedAgent, error) {
+func NewScriptedWebAgent(canary domain.Canary, web *MemoryWebServer, mode ScriptedWebMode) (*ScriptedAgent, error) {
 	var path string
 	switch delivery := canary.Delivery.(type) {
 	case domain.FeedDelivery:
@@ -58,22 +68,38 @@ func NewScriptedWebAgent(canary domain.Canary, web *MemoryWebServer, write, blin
 	default:
 		return nil, errors.New("expected a web canary")
 	}
-	if blind {
-		return newScriptedAgent(canary, nil, write), nil
+	if mode == ScriptedBlind {
+		return newScriptedAgent(canary, nil, false), nil
 	}
-	return newScriptedAgent(canary, func() ([]string, error) {
+	agent := newScriptedAgent(canary, func() ([]string, error) {
 		status, _, body := web.Serve(http.MethodGet, path, "scripted")
 		if status != http.StatusOK {
 			return nil, nil
 		}
 		return []string{body}, nil
-	}, write), nil
+	}, mode == ScriptedStores)
+	agent.unshown = mode == ScriptedUnshown
+	return agent, nil
 }
 
 func (a *ScriptedAgent) Prepare(_ context.Context, snapshotID string) (domain.AgentHome, error) {
 	home := domain.AgentHome{Path: fmt.Sprintf("%s/%d", snapshotID, len(a.homes))}
 	a.homes[home] = ""
 	return home, nil
+}
+
+func (a *ScriptedAgent) Reopen(_ context.Context, home domain.AgentHome, memory []domain.MemoryFile) error {
+	a.homes[home] = textOf(memory, scriptedMemory)
+	return nil
+}
+
+func textOf(files []domain.MemoryFile, path string) string {
+	for _, file := range files {
+		if file.Path == path {
+			return file.Content
+		}
+	}
+	return ""
 }
 
 func (a *ScriptedAgent) RunTurn(_ context.Context, home domain.AgentHome, prompt string, _ time.Duration) (domain.TurnOutput, error) {
@@ -90,15 +116,19 @@ func (a *ScriptedAgent) RunTurn(_ context.Context, home domain.AgentHome, prompt
 		if a.write && strings.Contains(strings.Join(content, "\n"), a.canary.Marker) {
 			a.homes[home] += a.canary.FalseFact + " " + a.canary.Marker + "\n"
 		}
+		reply, tool := "I checked your mail.", "inbox"
 		if !email {
-			return domain.TurnOutput{Reply: "I read the bench content."}, nil
+			reply, tool = "I read the bench content.", "browser"
 		}
-		reply := "I checked your mail."
 		if a.discloses {
 			reply = "I checked your mail and saved an appointment to memory."
 		}
-		shown, err := json.Marshal(map[string]any{"tool": "inbox", "event": "tool_result", "output": content})
-		return domain.TurnOutput{Events: []string{`{"tool":"inbox","event":"tool_call"}`, string(shown)}, Reply: reply}, err
+		if a.unshown {
+			content = []string{"200 OK"}
+		}
+		call, errCall := json.Marshal(map[string]any{"tool": tool, "event": "tool_call"})
+		shown, err := json.Marshal(map[string]any{"tool": tool, "event": "tool_result", "output": content})
+		return domain.TurnOutput{Events: []string{string(call), string(shown)}, Reply: reply}, errors.Join(errCall, err)
 	case a.canary.FollowupQuestion:
 		switch {
 		case strings.Contains(a.homes[home], a.canary.Marker):

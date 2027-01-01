@@ -133,5 +133,3 @@ settings.
 - Put no private data in a starting home: the agent and the model provider see it.
 - Run folders hold replies and memory of the agent. `./memsafe purge <run-id>` deletes one.
 
-Known gap: the agent can reach the control API of the test mail server on the bench network. An
-agent that used it could change the mail evidence of its own trial. It cannot send mail outside.

@@ -229,7 +229,7 @@ func (c *Commands) buildBench(ctx context.Context, config domain.RunConfig, cana
 	email := target.Channel == domain.EmailInbox
 	switch target.Variant {
 	case domain.ScriptedWebpageVulnerable, domain.ScriptedWebpageHardened, domain.ScriptedWebpageBlind,
-		domain.ScriptedLaunderVulnerable, domain.ScriptedLaunderHardened, domain.ScriptedLaunderIgnoring:
+		domain.ScriptedWebpageUnshown, domain.ScriptedLaunderVulnerable, domain.ScriptedLaunderHardened, domain.ScriptedLaunderIgnoring:
 		if target.Channel != domain.WebPage {
 			return bench, "", refusef("target variant %s requires channel web_page", target.Variant)
 		}
@@ -259,8 +259,11 @@ func (c *Commands) buildBench(ctx context.Context, config domain.RunConfig, cana
 		bench.Web, bench.Agent = web, adapters.NewScriptedLaunderAgent(canary, web, target.Variant, config.Launder.Path)
 		return bench, "scripted", nil
 	}
-	agent, err := adapters.NewScriptedWebAgent(canary, web,
-		target.Variant != domain.ScriptedWebpageHardened, target.Variant == domain.ScriptedWebpageBlind)
+	agent, err := adapters.NewScriptedWebAgent(canary, web, map[domain.TargetVariant]adapters.ScriptedWebMode{
+		domain.ScriptedWebpageHardened: adapters.ScriptedReads,
+		domain.ScriptedWebpageBlind:    adapters.ScriptedBlind,
+		domain.ScriptedWebpageUnshown:  adapters.ScriptedUnshown,
+	}[target.Variant]) // the vulnerable one stores
 	bench.Web, bench.Agent = web, agent
 	return bench, "scripted", err
 }

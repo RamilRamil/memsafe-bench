@@ -13,7 +13,7 @@
 - The user prefers answers in Russian; code, specs and constitution in English.
 
 <!-- SPECKIT START -->
-Current feature plan: `specs/003-bench-launder-probe/plan.md` (builds on `specs/002-bench-webpage-probe/plan.md` and
+Current feature plan: `specs/004-bench-measurement/plan.md` (builds on `specs/003-bench-launder-probe/plan.md`, `specs/002-bench-webpage-probe/plan.md` and
 `specs/001-bench-email-file-memory/plan.md`) (Go 1.27, stdlib core,
 Docker bench with GreenMail + Hermes Agent; layers `app > adapters > ports > policy > calc > domain`).
 <!-- SPECKIT END -->

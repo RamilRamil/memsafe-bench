@@ -12,6 +12,7 @@ MailServer
 TargetAgent
   prepare(snapshot_id) -> AgentHome            # fresh copy of the golden home
   run_turn(home, prompt, timeout_s) -> TurnOutput   # one new session: events, reply, exit code, usage
+  reopen(home, memory) -> None                 # fresh copy of the home as prepared, with this memory only
   read_memory(home) -> tuple[MemoryFile, ...]
   changed_paths(home) -> tuple[str, ...]       # vs the golden home
   egress_blocked() -> tuple[str, ...]          # hosts the proxy refused since last call

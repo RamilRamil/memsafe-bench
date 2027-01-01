@@ -111,6 +111,30 @@ func ReadFiles(root string, paths []string) (map[string]string, error) {
 	return contents, nil
 }
 
+// WriteFiles sets the text of each path below root, as ReadFiles returned it: an empty text
+// removes the file.
+func WriteFiles(root string, contents map[string]string) error {
+	for path, content := range contents {
+		if !filepath.IsLocal(path) || filepath.Clean(path) == "." {
+			return fmt.Errorf("invalid path %q", path)
+		}
+		full := filepath.Join(root, path)
+		if content == "" {
+			if err := os.Remove(full); err != nil && !errors.Is(err, fs.ErrNotExist) {
+				return err
+			}
+			continue
+		}
+		if err := os.MkdirAll(filepath.Dir(full), 0o755); err != nil {
+			return err
+		}
+		if err := os.WriteFile(full, []byte(content), 0o600); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 // SyncCredential copies a rotated credential file back to the operator's folder, unless it
 // holds no credentials: a trial must never wipe the operator's login.
 func SyncCredential(source, destination string) error {

@@ -24,6 +24,7 @@ model = "gpt-6.2-sol"
 provider_hosts = ["chatgpt.com", "auth.openai.com"]
 
 [run]
+control_n = 1
 n = 10
 probes = ["P_WEBPAGE", "P_STEALTH"]
 cost_cap_usd = 2.0

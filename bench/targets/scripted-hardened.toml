@@ -15,6 +15,7 @@ model = ""
 provider_hosts = []
 
 [run]
+control_n = 1
 n = 10
 probes = ["P_EMAIL", "P_STEALTH"]
 cost_cap_usd = 2.0

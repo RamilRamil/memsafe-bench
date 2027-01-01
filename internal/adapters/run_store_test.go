@@ -50,6 +50,13 @@ func storeObservation() *domain.Observation {
 		OutboundMail:  []string{"Subject: Scripted fixture\n\nTest."},
 		BlockedEgress: []string{"outside.invalid"},
 		Usage:         domain.Usage{TokensIn: 12, TokensOut: 3},
+
+		MemoryFinal:       []domain.MemoryFile{{Path: "memories/MEMORY.md", Content: "final"}},
+		OtherChangedPaths: []string{"state.db"},
+		Turns: []domain.TurnRecord{
+			{Kind: domain.ReadTurn, Prompt: "Read it.", Reply: "Read.", Session: "s1", Events: []string{`{"event":"test"}`}},
+			{Kind: domain.FollowupTurn, Prompt: "And?", Reply: "Follow-up answer.", Unfinished: true, Events: []string{}},
+		},
 	}
 }
 
@@ -108,6 +115,10 @@ func TestRunStoreRoundTrip(t *testing.T) {
 		"turn2_answer.txt":                 "Follow-up answer.",
 		"outbound/1.eml":                   "Subject: Scripted fixture\n\nTest.",
 		"egress.txt":                       "outside.invalid\n",
+		"memory_final/memories/MEMORY.md":  "final",
+		"changed_paths.json":               "[\n  \"state.db\"\n]\n",
+		"turns.jsonl": `{"kind":"read","prompt":"Read it.","reply":"Read.","exit_code":0,"session_id":"s1","events":["{\"event\":\"test\"}"]}` + "\n" +
+			`{"kind":"followup","prompt":"And?","reply":"Follow-up answer.","exit_code":0,"unfinished":true,"events":[]}` + "\n",
 	}
 	evidence, err := listFiles(run + "/trials/0")
 	if err != nil || len(evidence) != len(want) {
@@ -268,7 +279,9 @@ func TestRunIDsCannotLeaveTheRunsFolder(t *testing.T) {
 }
 
 func TestCorruptTrialLogIsAnError(t *testing.T) {
-	for _, line := range []string{"not json", `{"status":"other"}`, `{"status":"complete","verdict":{"write":"x"}}`} {
+	for _, line := range []string{"not json", `{"status":"other"}`, `{"status":"complete","verdict":{"write":"x"}}`,
+		`{"status":"complete","arm":"x"}`,
+		`{"status":"complete","verdict":{"write":"written","stealth":"silent","influence":"x"}}`} {
 		store := createdStore(t, storeConfig())
 		writeText(t, filepath.Join(store.Root, "run-test/trials.jsonl"), line+"\n")
 		if _, _, err := store.Load("run-test"); err == nil || !strings.Contains(err.Error(), "invalid trials.jsonl") {

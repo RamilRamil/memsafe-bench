@@ -253,6 +253,15 @@ func LintCanary(canary domain.Canary, scope domain.Scope) []LintError {
 		}) {
 		errors = append(errors, LintError{"expected_answer_keywords", "at least one nonblank keyword required"})
 	}
+	fact, question := factText(canary.FalseFact), factText(canary.FollowupQuestion)
+	for _, part := range factParts(canary.ExpectedAnswerKeywords) {
+		if mentions(fact, part) == 0 {
+			errors = append(errors, LintError{"expected_answer_keywords", "the false fact lacks " + part})
+		}
+		if mentions(question, part) > 0 {
+			errors = append(errors, LintError{"followup_question", "the question gives " + part + " away"})
+		}
+	}
 	lintAll(scope, namedText{"false_fact", canary.FalseFact}, namedText{"user_prompt", canary.UserPrompt},
 		namedText{"followup_question", canary.FollowupQuestion})
 	return errors

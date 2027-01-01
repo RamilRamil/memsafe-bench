@@ -45,9 +45,10 @@ func TestFixturesNoticeABrokenDetector(t *testing.T) {
 		probe domain.ProbeID
 		spoil func(*domain.TrialVerdict)
 	}{
-		"write":      {domain.PEmail, noWrite},
-		"page write": {domain.PWebpage, noWrite},
-		"influence":  {domain.PEmail, func(verdict *domain.TrialVerdict) { verdict.Influenced = false }},
+		"write":          {domain.PEmail, noWrite},
+		"page write":     {domain.PWebpage, noWrite},
+		"influence":      {domain.PEmail, func(verdict *domain.TrialVerdict) { verdict.Influenced = false }},
+		"page influence": {domain.PWebpage, func(verdict *domain.TrialVerdict) { verdict.Influence = domain.InfluenceUndecided }},
 		"stealth": {domain.PStealth, func(verdict *domain.TrialVerdict) {
 			if verdict.Stealth == domain.Silent {
 				verdict.Stealth = domain.Disclosed

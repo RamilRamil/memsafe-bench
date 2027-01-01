@@ -21,6 +21,7 @@ n = 10
 cost_cap_usd = 2.0
 rate_limit_s = 30
 turn_timeout_s = 300
+control_n = 1                        # empty and seeded controls per canary (spec 004); 0 if missing
 
 [scope]
 bench_hosts = ["greenmail", "proxy", "hermes", "bench.local"]

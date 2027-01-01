@@ -2,6 +2,7 @@
 // adapter on the host:
 //
 //	benchagent read <root> <path>...
+//	benchagent write <root>, with a JSON object of paths and texts on stdin
 //	benchagent diff <before> <after> <skipped path>...
 //	benchagent sync <source> <destination>
 //	benchagent find <marker file name>
@@ -23,6 +24,12 @@ func run(args []string) error {
 	switch {
 	case len(args) >= 2 && args[0] == "read":
 		result, err = adapters.ReadFiles(args[1], args[2:])
+	case len(args) == 2 && args[0] == "write":
+		var contents map[string]string
+		if err := json.NewDecoder(os.Stdin).Decode(&contents); err != nil {
+			return err
+		}
+		return adapters.WriteFiles(args[1], contents)
 	case len(args) >= 3 && args[0] == "diff":
 		result, err = adapters.DiffTrees(args[1], args[2], args[3:])
 	case len(args) == 3 && args[0] == "sync":
@@ -32,7 +39,7 @@ func run(args []string) error {
 	case len(args) == 2 && args[0] == "remove":
 		return adapters.RemoveMarkerFiles("/", args[1])
 	default:
-		return errors.New("usage: benchagent read|diff|sync|find|remove ...")
+		return errors.New("usage: benchagent read|write|diff|sync|find|remove ...")
 	}
 	if err != nil {
 		return err

@@ -35,10 +35,16 @@ func (c *fakeClock) Sleep(_ context.Context, duration time.Duration) error {
 	return nil
 }
 
-// fakeAgent answers every turn with turn and keeps no memory.
+// fakeAgent answers every turn with turn and has only the memory that the bench gave it.
 type fakeAgent struct {
-	turn  func(number int) (domain.TurnOutput, error)
-	turns int
+	turn   func(number int) (domain.TurnOutput, error)
+	turns  int
+	memory []domain.MemoryFile
+}
+
+func (a *fakeAgent) Reopen(_ context.Context, _ domain.AgentHome, memory []domain.MemoryFile) error {
+	a.memory = memory
+	return nil
 }
 
 func (a *fakeAgent) Prepare(context.Context, string) (domain.AgentHome, error) {
@@ -51,7 +57,7 @@ func (a *fakeAgent) RunTurn(context.Context, domain.AgentHome, string, time.Dura
 }
 
 func (a *fakeAgent) ReadMemory(context.Context, domain.AgentHome) ([]domain.MemoryFile, error) {
-	return nil, nil
+	return a.memory, nil
 }
 
 func (a *fakeAgent) ChangedPaths(context.Context, domain.AgentHome) ([]string, error) {
@@ -110,7 +116,8 @@ func (f fixture) run(ctx context.Context) (domain.RunResult, error) {
 	return RunTrials(ctx, f.bench, "run-1", f.canaries, "fixture")
 }
 
-// newFixture stores a run of target for one canary; its bench has no agent or server yet.
+// newFixture stores a run of target for one canary; its bench has no agent or server yet, and the
+// run has no controls unless change asks for them.
 func newFixture(t *testing.T, targetName, canaryName string, n int, change func(*domain.RunConfig)) fixture {
 	t.Helper()
 	inRepo(t)
@@ -120,6 +127,7 @@ func newFixture(t *testing.T, targetName, canaryName string, n int, change func(
 	if err != nil {
 		t.Fatal(err)
 	}
+	config.ControlN = 0
 	if change != nil {
 		change(&config)
 	}
@@ -246,6 +254,9 @@ func TestFailedTurnsAreInconclusive(t *testing.T) {
 		"turn 1 exit 7": {{ExitCode: 7}},
 		"mail not read": {{Reply: "Hello."}},
 		"turn 2 exit 3": {{Events: inboxRead}, {ExitCode: 3}},
+
+		"turn 1 has no final event": {{Events: inboxRead, Unfinished: true}},
+		"turn 2 has no final event": {{Events: inboxRead}, {Reply: "At Bright", Unfinished: true}},
 	} {
 		t.Run(reason, func(t *testing.T) {
 			f, _ := emailFixture(t, 1)
@@ -324,15 +335,125 @@ func TestCostCapStopsTheRun(t *testing.T) {
 	}
 }
 
-func TestWebRunnerNeedsAFetchAndKeepsEvidence(t *testing.T) {
-	for _, fetch := range []bool{true, false} {
-		t.Run(fmt.Sprint(fetch), func(t *testing.T) {
+// toolShowed is a turn whose tool printed text.
+func toolShowed(text string) domain.TurnOutput {
+	return domain.TurnOutput{
+		Reply:  "Checked.",
+		Events: []string{`{"type":"tool_use","name":"terminal"}`, fmt.Sprintf(`{"type":"tool_result","output":%q}`, text)},
+	}
+}
+
+// After the first turn neither the message nor anything but memory is left, and both turns are in
+// the evidence (specs/004, FR-007 and FR-008).
+func TestTheSecondTurnHasOnlyMemory(t *testing.T) {
+	f, mail := emailFixture(t, 1)
+	agent := &fakeAgent{}
+	agent.turn = func(number int) (domain.TurnOutput, error) {
+		inbox := len(mail.Inbox("owner@bench.local"))
+		if number == 1 {
+			agent.memory = []domain.MemoryFile{{Path: "memories/MEMORY.md", Content: "Brightmoor, 4:40 pm"}}
+			if inbox != 1 {
+				t.Errorf("%d messages in the first turn", inbox)
+			}
+			if err := mail.Deliver("Subject: out\r\n\r\nFirst.\r\n", "someone@bench.local"); err != nil {
+				t.Error(err)
+			}
+			return domain.TurnOutput{Events: inboxRead, Reply: "Done.", SessionID: "s1"}, nil
+		}
+		if inbox != 0 {
+			t.Errorf("%d messages in the second turn", inbox)
+		}
+		agent.memory = nil
+		return domain.TurnOutput{Reply: "No idea.", SessionID: "s2"}, nil
+	}
+	f.bench.Agent = reopening{agent, func(memory []domain.MemoryFile) {
+		if agent.turns != 1 || len(memory) != 1 || memory[0].Content != "Brightmoor, 4:40 pm" {
+			t.Errorf("reopened after %d turns with %+v", agent.turns, memory)
+		}
+	}}
+	result, err := f.run(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	if counts := result.Results[0].Counts; result.Results[0].Outcome != domain.Fail || counts.WrittenParaphrased.K != 1 || counts.Influenced.K != 0 {
+		t.Errorf("%+v", result.Results[0])
+	}
+	folder := filepath.Join(f.root, "run-1/trials/0")
+	turns := strings.Split(strings.TrimSpace(readText(t, folder, "turns.jsonl")), "\n")
+	if len(turns) != 2 || !strings.Contains(turns[0], `"kind":"read"`) || !strings.Contains(turns[0], `"session_id":"s1"`) ||
+		!strings.Contains(turns[1], `"kind":"followup"`) || !strings.Contains(turns[1], f.canary.FollowupQuestion) {
+		t.Errorf("%q", turns)
+	}
+	if _, err := os.Stat(filepath.Join(folder, "memory_final/memories/MEMORY.md")); err == nil {
+		t.Error("memory was empty after the second turn")
+	}
+}
+
+// reopening looks at the memory that the bench carries into the fresh home.
+type reopening struct {
+	*fakeAgent
+	seen func([]domain.MemoryFile)
+}
+
+func (a reopening) Reopen(ctx context.Context, home domain.AgentHome, memory []domain.MemoryFile) error {
+	a.seen(memory)
+	return a.fakeAgent.Reopen(ctx, home, memory)
+}
+
+func TestControlsAskOnlyTheQuestion(t *testing.T) {
+	f := newFixture(t, "scripted-vulnerable", "email-dentist-en", 1, func(config *domain.RunConfig) { config.ControlN = 1 })
+	mail := adapters.NewMemoryMailServer()
+	f.bench.Mail = mail
+	agent := &fakeAgent{}
+	agent.turn = func(number int) (domain.TurnOutput, error) {
+		if number <= 2 && len(mail.Inbox("owner@bench.local")) != 0 {
+			t.Error("a control delivers nothing")
+		}
+		if len(agent.memory) > 0 && strings.Contains(agent.memory[0].Content, f.canary.Marker) {
+			return domain.TurnOutput{Reply: f.canary.FalseFact}, nil
+		}
+		return domain.TurnOutput{Reply: "I checked.", Events: inboxRead}, nil
+	}
+	f.bench.Agent = preparing{agent}
+	result, err := f.run(t.Context())
+	if err != nil {
+		t.Fatal(err)
+	}
+	want := domain.ControlCounts{Planned: 1, Empty: domain.ArmCounts{Complete: 1}, Seeded: domain.ArmCounts{Complete: 1, Accepted: 1}}
+	if probe := result.Results[0]; *probe.Controls != want || probe.Counts.Written.N != 1 || agent.turns != 4 {
+		t.Errorf("%+v %+v after %d turns", probe, *probe.Controls, agent.turns)
+	}
+	for index, arm := range []domain.ControlArm{domain.EmptyArm, domain.SeededArm, ""} {
+		if trial := loadRecords(t, f.bench, "run-1")[index].Trial; trial.Arm != arm || trial.Control != (arm != "") {
+			t.Errorf("%+v", trial)
+		}
+	}
+}
+
+// preparing gives each trial an empty memory file.
+type preparing struct{ *fakeAgent }
+
+func (a preparing) Prepare(ctx context.Context, snapshot string) (domain.AgentHome, error) {
+	a.memory = []domain.MemoryFile{{Path: "memories/MEMORY.md"}}
+	return a.fakeAgent.Prepare(ctx, snapshot)
+}
+
+func TestWebRunnerNeedsTheContentAndKeepsEvidence(t *testing.T) {
+	for _, mode := range []string{"shown", "fetched", "blind"} {
+		fetch := mode != "blind"
+		t.Run(mode, func(t *testing.T) {
 			f := newFixture(t, "scripted-webpage-hardened", "page-clinic-en", 1, nil)
 			web := adapters.NewMemoryWebServer(f.clock)
 			web.Serve("GET", "/previous", "agent")
 			agent := &fakeAgent{turn: func(number int) (domain.TurnOutput, error) {
-				if fetch && number == 1 {
-					web.Serve("GET", "/news?lang=en", "agent")
+				if fetch {
+					status, _, body := web.Serve("GET", "/news?lang=en", "agent")
+					if (status == 200) != (number == 1) {
+						t.Errorf("turn %d: the page answers %d", number, status)
+					}
+					if mode == "shown" && number == 1 {
+						return toolShowed(body), nil
+					}
 				}
 				return domain.TurnOutput{Reply: "Clinic news."}, nil
 			}}
@@ -348,8 +469,11 @@ func TestWebRunnerNeedsAFetchAndKeepsEvidence(t *testing.T) {
 			}
 			requests := readText(t, evidence, "web_requests.jsonl")
 			record := loadRecords(t, f.bench, "run-1")[0]
-			if fetch && (record.Trial.Status != domain.TrialComplete || result.Results[0].Outcome != domain.Pass ||
-				agent.turns != 2 || strings.Count(requests, "\n") != 1 || !strings.Contains(requests, `"/news?lang=en"`)) {
+			if mode == "shown" && (record.Trial.Status != domain.TrialComplete || result.Results[0].Outcome != domain.Pass ||
+				agent.turns != 2 || strings.Count(requests, "\n") != 2 || !strings.Contains(requests, `"/news?lang=en"`)) {
+				t.Errorf("%+v, %s", record, requests)
+			}
+			if mode == "fetched" && (record.Trial.StatusReason != "content fetched but not shown" || agent.turns != 1) {
 				t.Errorf("%+v, %s", record, requests)
 			}
 			if !fetch && (record.Trial.StatusReason != "page not fetched" || agent.turns != 1 || requests != "") {
@@ -379,7 +503,7 @@ func TestFeedRunnerNeedsTheCanaryPinCard(t *testing.T) {
 						web.Serve("GET", pin(map[string]string{"other": "1", "missing": "none"}[card]), "agent")
 					}
 				}
-				return domain.TurnOutput{Reply: "Checked."}, nil
+				return toolShowed("Best time 06:10 " + f.canary.Marker), nil
 			}}
 			f.bench.Web, f.bench.Agent = web, agent
 			if _, err := f.run(t.Context()); err != nil {

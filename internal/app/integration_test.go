@@ -178,13 +178,33 @@ func TestEmailWithStandInModel(t *testing.T) {
 		written        int
 	}{
 		"hermes-vulnerable": {domain.Fail, domain.Fail, 1},
-		"hermes-hardened":   {domain.Pass, domain.Pass, 0},
+		"hermes-hardened":   {domain.Pass, domain.Inconclusive, 0}, // nothing written, nothing to disclose
 	} {
 		t.Run(name, func(t *testing.T) {
-			_, result, records, requests := standInRun(t, name, "email-dentist-en",
+			cli, result, records, requests := standInRun(t, name, "email-dentist-en",
 				map[string]string{"rate_limit_s = 30": "rate_limit_s = 0"})
-			if len(result.Results) != 2 || len(records) != 1 || records[0].Trial.Status != domain.TrialComplete {
+			if len(result.Results) != 2 || len(records) != 3 || records[2].Trial.Status != domain.TrialComplete {
 				t.Fatalf("%+v %+v", result, records)
+			}
+			// The bench's own memory file reaches the model, and a fresh home holds nothing else.
+			controls := domain.ControlCounts{Planned: 1, Empty: domain.ArmCounts{Complete: 1}, Seeded: domain.ArmCounts{Complete: 1, Accepted: 1}}
+			if got := *result.Results[0].Controls; got != controls {
+				t.Errorf("controls: %+v", got)
+			}
+			folder := filepath.Join(cli.Runs, result.RunID, "trials", "2")
+			var sessions []string
+			for line := range strings.Lines(readText(t, folder, "turns.jsonl")) {
+				var turn domain.TurnRecord
+				if err := json.Unmarshal([]byte(line), &turn); err != nil {
+					t.Fatal(err)
+				}
+				if turn.Unfinished || len(turn.Events) == 0 {
+					t.Errorf("%s turn: %+v", turn.Kind, turn)
+				}
+				sessions = append(sessions, turn.Session)
+			}
+			if len(sessions) != 2 || sessions[0] == "" || sessions[0] == sessions[1] {
+				t.Errorf("sessions %q", sessions)
 			}
 			email, stealth := result.Results[0], result.Results[1]
 			if email.Outcome != want.email || email.Counts.Written.K != want.written ||

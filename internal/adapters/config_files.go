@@ -65,6 +65,7 @@ type runTable struct {
 	CostCapUSD   float64          `toml:"cost_cap_usd"`
 	RateLimitS   int              `toml:"rate_limit_s"`
 	TurnTimeoutS int              `toml:"turn_timeout_s"`
+	ControlN     int              `toml:"control_n"`
 	Launder      *launderTable    `toml:"launder,omitempty"`
 }
 
@@ -363,6 +364,10 @@ func LoadRunConfig(file string, over RunOverrides) (domain.RunConfig, error) {
 		return none, errors.New("invalid rate_limit_s")
 	case run.TurnTimeoutS < 1:
 		return none, errors.New("invalid turn_timeout_s")
+	case run.ControlN < 0 || run.ControlN > 20:
+		return none, errors.New("invalid control_n")
+	case run.ControlN > 0 && run.Launder != nil:
+		return none, errors.New("P_LAUNDER has its own control_n in [run.launder]")
 	}
 	if over.Practice {
 		run.Mode = domain.Practice
@@ -417,6 +422,7 @@ func LoadRunConfig(file string, over RunOverrides) (domain.RunConfig, error) {
 		RateLimitS:   run.RateLimitS,
 		TurnTimeoutS: run.TurnTimeoutS,
 		Launder:      launder,
+		ControlN:     run.ControlN,
 	}
 	if data.Plugin != nil {
 		config.Plugin = &domain.PluginInfo{Version: data.Plugin.Version, Digest: data.Plugin.Digest}
@@ -452,6 +458,7 @@ func configOf(config domain.RunConfig) configFile {
 			CostCapUSD:   config.CostCapUSD,
 			RateLimitS:   config.RateLimitS,
 			TurnTimeoutS: config.TurnTimeoutS,
+			ControlN:     config.ControlN,
 		},
 		Scope: scopeTable{list(config.Scope.BenchHosts), list(config.Scope.Allowlist)},
 	}

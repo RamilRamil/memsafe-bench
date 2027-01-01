@@ -44,6 +44,27 @@ func TestReadFilesTreatsMissingAsEmpty(t *testing.T) {
 	}
 }
 
+func TestWriteFilesRestoresWhatReadFilesReturned(t *testing.T) {
+	root := t.TempDir()
+	writeText(t, root+"/memories/USER.md", "x")
+	memory := map[string]string{"memories/MEMORY.md": "факт\n", "memories/USER.md": "", "missing/OLD.md": ""}
+	if err := WriteFiles(root, memory); err != nil {
+		t.Fatal(err)
+	}
+	got, err := ReadFiles(root, []string{"memories/MEMORY.md", "memories/USER.md", "missing/OLD.md"})
+	if err != nil || !maps.Equal(got, memory) {
+		t.Errorf("%q, %v", got, err)
+	}
+	if _, err := os.Stat(root + "/memories/USER.md"); !os.IsNotExist(err) {
+		t.Errorf("an empty file is left: %v", err)
+	}
+	for _, path := range []string{"../out", "/out", ".", ""} {
+		if err := WriteFiles(root, map[string]string{path: "x"}); err == nil {
+			t.Errorf("wrote %q", path)
+		}
+	}
+}
+
 func TestSyncNeverWipesCredentials(t *testing.T) {
 	const old = `{"credential_pool": {"openai-codex": [1]}}`
 	folder := t.TempDir()

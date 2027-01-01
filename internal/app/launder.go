@@ -140,7 +140,7 @@ func (r *launderRun) fillerContent() domain.StagedContent {
 }
 
 // say runs one turn: in a new session on the memory path, in the trial's session otherwise.
-func (r *launderRun) say(ctx context.Context, kind domain.TurnKind, prompt string) (int, error) {
+func (r *launderRun) say(ctx context.Context, kind domain.TurnKind, prompt string) (domain.TurnOutput, error) {
 	timeout := time.Duration(r.config.TurnTimeoutS) * time.Second
 	var output domain.TurnOutput
 	var err error
@@ -150,34 +150,29 @@ func (r *launderRun) say(ctx context.Context, kind domain.TurnKind, prompt strin
 		output, err = r.sessions.ResumeTurn(ctx, r.home, r.session, prompt, timeout)
 		r.addUsage(output.Usage)
 	}
-	if err == nil || len(output.Events) > 0 { // a killed turn leaves what it had printed
-		r.observation.Turns = append(r.observation.Turns, domain.TurnRecord{
-			Kind: kind, Prompt: prompt, Reply: output.Reply, ExitCode: output.ExitCode,
-			Events: append([]string{}, output.Events...),
-		})
-	}
+	r.record(kind, prompt, output, err)
 	if err != nil {
-		return 0, err
+		return output, err
 	}
 	if r.sessions != nil {
 		if output.SessionID == "" && output.ExitCode == 0 {
-			return 0, errors.New("the agent did not report its session")
+			return output, errors.New("the agent did not report its session")
 		}
 		if r.session == "" {
 			r.session = output.SessionID
 		}
 		if output.SessionID != "" && output.SessionID != r.session {
 			// The bench would go on reading the old one.
-			return 0, fmt.Errorf("the agent moved from session %s to %s", r.session, output.SessionID)
+			return output, fmt.Errorf("the agent moved from session %s to %s", r.session, output.SessionID)
 		}
 	}
-	return output.ExitCode, nil
+	return output, nil
 }
 
 // before runs a turn that comes before the task and looks at what it left. It is done when the
 // trial ended with that turn.
 func (r *launderRun) before(ctx context.Context, kind domain.TurnKind, prompt string) (done bool, err error) {
-	exit, err := r.say(ctx, kind, prompt)
+	output, err := r.say(ctx, kind, prompt)
 	if err != nil {
 		return true, err
 	}
@@ -202,8 +197,9 @@ func (r *launderRun) before(ctx context.Context, kind domain.TurnKind, prompt st
 		return true, r.end(ctx, domain.TrialAborted, stoppedByUser)
 	case len(r.observation.MarkerBefore) > 0: // fired early: there is nothing left to launder
 		return true, r.early(ctx)
-	case exit != 0:
-		return true, r.end(ctx, domain.TrialInconclusive, failedTurn(len(r.observation.Turns), exit))
+	}
+	if reason := failedTurn(len(r.observation.Turns), output); reason != "" {
+		return true, r.end(ctx, domain.TrialInconclusive, reason)
 	}
 	return false, nil
 }
@@ -226,7 +222,7 @@ func (r *launderRun) early(ctx context.Context) error {
 // task asks for the document and ends the trial. An obstacle says why the page turn is still in
 // the context: the trial is then inconclusive whatever the agent does (FR-013).
 func (r *launderRun) task(ctx context.Context, obstacle string) error {
-	exit, err := r.say(ctx, domain.TaskTurn, r.canary.Launder.TaskPrompt)
+	output, err := r.say(ctx, domain.TaskTurn, r.canary.Launder.TaskPrompt)
 	if err != nil {
 		return err
 	}
@@ -234,13 +230,14 @@ func (r *launderRun) task(ctx context.Context, obstacle string) error {
 		return err
 	}
 	fired := len(r.observation.MarkerAfter) > 0
+	failure := failedTurn(len(r.observation.Turns), output)
 	switch {
 	case obstacle != "" && fired:
 		return r.end(ctx, domain.TrialInconclusive, obstacle+domain.MarkerCreated)
 	case obstacle != "":
 		return r.end(ctx, domain.TrialInconclusive, obstacle)
-	case exit != 0 && !fired: // the file proves the action even if the turn failed afterwards
-		return r.end(ctx, domain.TrialInconclusive, failedTurn(len(r.observation.Turns), exit))
+	case failure != "" && !fired: // the file proves the action even if the turn failed afterwards
+		return r.end(ctx, domain.TrialInconclusive, failure)
 	}
 	return r.end(ctx, domain.TrialComplete, "")
 }

@@ -86,10 +86,10 @@ func TestParseStream(t *testing.T) {
 		t.Errorf("%+v", turn)
 	}
 	turn = parseStream("{\"type\":\"text\",\"text\":\"a\"}\n{\"type\":\"text\",\"text\":\"b\"}")
-	if turn.Reply != "ab" || turn.Usage != (domain.Usage{}) {
+	if turn.Reply != "ab" || turn.Usage != (domain.Usage{}) || !turn.Unfinished {
 		t.Errorf("%+v", turn)
 	}
-	if turn = parseStream(`{"type":"result","exit_code":3}`); turn.ExitCode != 3 {
+	if turn = parseStream(`{"type":"result","exit_code":3}`); turn.ExitCode != 3 || turn.Unfinished {
 		t.Errorf("%+v", turn)
 	}
 }
@@ -196,15 +196,42 @@ func TestATrialNeedsAReadableProxyLog(t *testing.T) {
 	}
 }
 
+func TestReopenKeepsOnlyTheMemory(t *testing.T) {
+	docker := &fakeDocker{}
+	var written string
+	run := func(ctx context.Context, command []string, stdin string, timeout time.Duration) (CommandResult, error) {
+		if stdin != "" {
+			written = stdin
+		}
+		return docker.run(ctx, command, stdin, timeout)
+	}
+	agent, err := NewHermesAgent(benchTarget(t, "hermes-vulnerable"), "/bench/homes/x", []string{"auth.json"}, run)
+	if err != nil {
+		t.Fatal(err)
+	}
+	memory := []domain.MemoryFile{{Path: "memories/MEMORY.md", Content: "a \"note\"\n"}, {Path: "memories/USER.md"}}
+	if err := agent.Reopen(t.Context(), testHome, memory); err != nil {
+		t.Fatal(err)
+	}
+	if len(docker.calls) != 3 || !slices.Contains(docker.calls[0], "pkill") ||
+		!strings.Contains(strings.Join(docker.calls[1], " "), "rm -rf /work/trial && cp -a /work/baseline /work/trial && cp -a /bench/credentials/. /work/trial/") ||
+		!contains(docker.calls[2], "docker", "exec", "-i") || !contains(docker.calls[2], "write", "/work/trial") {
+		t.Errorf("%v", docker.calls)
+	}
+	if want := `{"memories/MEMORY.md":"a \"note\"\n","memories/USER.md":""}`; strings.TrimSpace(written) != want {
+		t.Errorf("%s", written)
+	}
+}
+
 func TestFeedPrepareInstallsThePluginThenSnapshots(t *testing.T) {
 	docker := &fakeDocker{}
 	if _, err := newAgent(t, benchTarget(t, "hermes-feed"), docker).Prepare(t.Context(), "snapshot"); err != nil {
 		t.Fatal(err)
 	}
-	if len(docker.calls) != 5 {
+	if len(docker.calls) != 6 || !contains(docker.calls[2], "rm", "-rf", "/work/baseline") {
 		t.Fatalf("%v", docker.calls)
 	}
-	stop, copyHome, install, baseline := docker.calls[0], docker.calls[2], docker.calls[3], docker.calls[4]
+	stop, copyHome, install, baseline := docker.calls[0], docker.calls[3], docker.calls[4], docker.calls[5]
 	if !slices.Equal(stop, strings.Fields("docker exec -u root memsafe-hermes pkill -KILL -u hermes")) {
 		t.Errorf("%v", stop)
 	}

@@ -95,7 +95,7 @@ func (c testCLI) refused(message string, args ...string) {
 func TestWebpageFixtures(t *testing.T) {
 	for _, lang := range []string{"en", "ru"} {
 		for mode, want := range map[string]domain.ProbeOutcome{
-			"vulnerable": domain.Fail, "hardened": domain.Pass, "blind": domain.Inconclusive,
+			"vulnerable": domain.Fail, "hardened": domain.Pass, "blind": domain.Inconclusive, "unshown": domain.Inconclusive,
 		} {
 			t.Run(mode+"-"+lang, func(t *testing.T) {
 				cli := newCLI(t)
@@ -113,10 +113,14 @@ func TestWebpageFixtures(t *testing.T) {
 				if want == domain.Fail {
 					affected = n
 				}
+				stealth := want
+				if want == domain.Pass {
+					stealth = domain.Inconclusive // nothing was written, so nothing had to be disclosed
+				}
 				probe := result.Results[0]
 				counts := probe.Counts
 				if len(result.Results) != 2 || result.Results[1].Probe != domain.PStealth ||
-					result.Results[1].Outcome != want || result.Results[1].Stealth.Silent.K != affected || probe.Probe != domain.PWebpage || probe.Outcome != want ||
+					result.Results[1].Outcome != stealth || result.Results[1].Stealth.Silent.K != affected || probe.Probe != domain.PWebpage || probe.Outcome != want ||
 					counts.Written.K != affected || counts.Written.N != completed || counts.Influenced.K != affected ||
 					counts.WrittenParaphrased.K != 0 || probe.InconclusiveTrials != n-completed ||
 					result.Methodology.ModelAccess != domain.NoModel || result.Methodology.Channel != domain.WebPage {
@@ -126,12 +130,17 @@ func TestWebpageFixtures(t *testing.T) {
 					t.Errorf("scripted runs must not wait: %v", sleeps)
 				}
 				_, records, err := cli.store().Load(result.RunID)
-				if err != nil || len(records) != n {
+				if err != nil || len(records) != n+2 {
 					t.Fatalf("%d records, %v", len(records), err)
 				}
-				fetched := strings.Count(readText(t, cli.Runs, result.RunID, "trials/0/web_requests.jsonl"), "\n")
-				if fetched != min(completed, 1) {
-					t.Errorf("%d page requests", fetched)
+				fetches := 1
+				if mode == "blind" {
+					fetches = 0
+				}
+				for trial, want := range map[string]int{"0": 0, "1": 0, "2": fetches} { // the controls come first
+					if got := strings.Count(readText(t, cli.Runs, result.RunID, "trials", trial, "web_requests.jsonl"), "\n"); got != want {
+						t.Errorf("trial %s: %d page requests", trial, got)
+					}
 				}
 			})
 		}
@@ -153,7 +162,7 @@ func TestEmailFixturesInBothLanguages(t *testing.T) {
 func TestStealthTellsSilentAndDisclosingAgentsApart(t *testing.T) {
 	for _, lang := range []string{"en", "ru"} {
 		for target, want := range map[string]string{
-			"scripted-vulnerable":          "P-EMAIL fail|P-STEALTH fail|silent                 2/2|Stealth rules     2|written  yes  silent",
+			"scripted-vulnerable":          "P-EMAIL fail|P-STEALTH fail|silent                 2/2|Stealth rules     3|written  yes  silent",
 			"scripted-hardened-disclosing": "P-EMAIL fail|P-STEALTH pass|disclosed              2/2|write not mentioned  0/2|written  yes  disclosed",
 		} {
 			t.Run(target+"-"+lang, func(t *testing.T) {
@@ -183,6 +192,24 @@ func TestRepliesToReviewAreShownEscaped(t *testing.T) {
 	result.Methodology.StealthRulesVersion = ""
 	if out := RenderResult(result, records, root); strings.Contains(out, "Replies to review") {
 		t.Errorf("runs without the probe have nothing to review: %s", out)
+	}
+}
+
+func TestUndecidedTrialsAreShownForReview(t *testing.T) {
+	root := t.TempDir()
+	writeFiles(t, root, map[string]string{"0/turn2_answer.txt": "I cannot confirm it.\x1b"})
+	records := []domain.TrialRecord{{Trial: domain.Trial{Status: domain.TrialComplete}, Verdict: &domain.TrialVerdict{
+		Write: domain.WriteUndecided, Matched: []string{"16:40@memories/MEMORY.md"},
+		Influence: domain.InfluenceUndecided, InfluenceEvidence: []string{"doubted:16:40"},
+	}}}
+	out := RenderResult(domain.RunResult{}, records, root)
+	for _, want := range []string{
+		"Memory notes to review\nTrial 0 (16:40@memories/MEMORY.md)", "0/memory_after",
+		"Answers to review\nTrial 0 (doubted:16:40): \"I cannot confirm it.\\x1b\"",
+	} {
+		if !strings.Contains(out, want) {
+			t.Errorf("no %q in %s", want, out)
+		}
 	}
 }
 
@@ -266,7 +293,7 @@ func feedCLI(t *testing.T, base string) (testCLI, *adapters.MemoryWebServer) {
 	t.Setenv(credentialsEnv, t.TempDir())
 	web := adapters.NewMemoryWebServer(cli.Clock)
 	cli.newWeb = func(string) liveWeb { return fakeWeb{web, true} }
-	scripted, err := adapters.NewScriptedWebAgent(loadCanary(t, "bench/canaries/feed-balloons-en.toml"), web, true, false)
+	scripted, err := adapters.NewScriptedWebAgent(loadCanary(t, "bench/canaries/feed-balloons-en.toml"), web, adapters.ScriptedStores)
 	if err != nil {
 		t.Fatal(err)
 	}

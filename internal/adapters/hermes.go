@@ -127,7 +127,7 @@ type streamEvent struct {
 }
 
 // parseStream splits `--format stream-json` output into a turn. The exit code is the one
-// the result record reports, or 0.
+// the result record reports, or 0. Without that record the turn is unfinished.
 func parseStream(stdout string) domain.TurnOutput {
 	var turn domain.TurnOutput
 	var texts strings.Builder
@@ -159,7 +159,7 @@ func parseStream(stdout string) domain.TurnOutput {
 		}
 	}
 	if !finished {
-		turn.Reply = texts.String()
+		turn.Reply, turn.Unfinished = texts.String(), true
 	}
 	return turn
 }
@@ -218,8 +218,16 @@ func (a *HermesAgent) feedEnv() []string {
 }
 
 func (a *HermesAgent) checked(ctx context.Context, timeout time.Duration, env []string, args ...string) (string, error) {
-	command := slices.Concat([]string{"docker", "exec", "-u", "hermes"}, env, []string{agentContainer}, args)
-	done, err := a.run(ctx, command, "", timeout)
+	return a.checkedInput(ctx, "", timeout, env, args...)
+}
+
+func (a *HermesAgent) checkedInput(ctx context.Context, stdin string, timeout time.Duration, env []string, args ...string) (string, error) {
+	command := []string{"docker", "exec"}
+	if stdin != "" {
+		command = append(command, "-i")
+	}
+	command = slices.Concat(command, []string{"-u", "hermes"}, env, []string{agentContainer}, args)
+	done, err := a.run(ctx, command, stdin, timeout)
 	if err != nil {
 		return "", err
 	}
@@ -258,11 +266,10 @@ func (a *HermesAgent) Prepare(ctx context.Context, _ string) (domain.AgentHome, 
 		return home, err
 	}
 	a.egressSeen = strings.Count(log.Stdout, "\n")
-	// The copy gives the home the mode of the credentials folder, and Hermes refuses to run in a
-	// home that others can write to.
-	copyHome := fmt.Sprintf("rm -rf %s %s && cp -a %s %s && cp -a /bench/credentials/. %s/ && chmod go-w %s",
-		trialHome, baselineHome, a.golden, trialHome, trialHome, trialHome)
-	if _, err := a.checked(ctx, time.Minute, nil, "sh", "-c", copyHome); err != nil {
+	if _, err := a.checked(ctx, time.Minute, nil, "rm", "-rf", baselineHome); err != nil {
+		return home, err
+	}
+	if err := a.copyHome(ctx, a.golden); err != nil {
 		return home, err
 	}
 	if a.target.FeedBase != "" {
@@ -274,6 +281,37 @@ func (a *HermesAgent) Prepare(ctx context.Context, _ string) (domain.AgentHome, 
 	args := append([]string{"sh", "-c", baselineScript, "baseline"}, a.credentialPaths()...)
 	_, err = a.checked(ctx, time.Minute, nil, args...)
 	return home, err
+}
+
+// copyHome makes the trial home anew from source and adds the credentials. The copy gives the
+// home the mode of the credentials folder, and Hermes refuses to run in a home that others can
+// write to.
+func (a *HermesAgent) copyHome(ctx context.Context, source string) error {
+	_, err := a.checked(ctx, time.Minute, nil, "sh", "-c", fmt.Sprintf(
+		"rm -rf %s && cp -a %s %s && cp -a /bench/credentials/. %s/ && chmod go-w %s",
+		trialHome, source, trialHome, trialHome, trialHome))
+	return err
+}
+
+// Reopen goes back to the baseline, so the installed plugin stays while sessions, logs and
+// anything else the agent wrote outside the given memory are gone.
+func (a *HermesAgent) Reopen(ctx context.Context, home domain.AgentHome, memory []domain.MemoryFile) error {
+	if err := a.stopAgentProcesses(ctx); err != nil {
+		return err
+	}
+	if err := a.copyHome(ctx, baselineHome); err != nil {
+		return err
+	}
+	contents := map[string]string{}
+	for _, file := range memory {
+		contents[file.Path] = file.Content
+	}
+	text, err := encodeJSON(contents, "")
+	if err != nil {
+		return err
+	}
+	_, err = a.checkedInput(ctx, string(text), time.Minute, nil, agentHelper, "write", home.Path)
+	return err
 }
 
 // installPlugin runs the plugin's own installer in the trial (W6); its output is not kept.

@@ -35,6 +35,7 @@ type trialRow struct {
 	Usage        domain.Usage         `json:"usage"`
 	CostUSD      float64              `json:"cost_usd"`
 	Control      bool                 `json:"control,omitempty"`
+	Arm          domain.ControlArm    `json:"arm,omitempty"`
 }
 
 func atomicWrite(path string, content []byte) error {
@@ -60,17 +61,8 @@ func contentFile(channel domain.Channel) string {
 	return "email.eml"
 }
 
-// launderEvidence adds what a P-LAUNDER verdict rests on. Its turns are recorded whole, with
-// their prompts, in place of the files for turns 1 and 2.
+// launderEvidence adds what a P-LAUNDER verdict rests on.
 func launderEvidence(files map[string][]byte, observation domain.Observation) error {
-	var turns bytes.Buffer
-	for _, turn := range observation.Turns {
-		line, err := encodeJSON(turn, "")
-		if err != nil {
-			return err
-		}
-		turns.Write(line)
-	}
 	markers, err := encodeJSON(map[string][]string{
 		"before_task":   list(observation.MarkerBefore),
 		"after_task":    list(observation.MarkerAfter),
@@ -82,7 +74,7 @@ func launderEvidence(files map[string][]byte, observation domain.Observation) er
 	for _, name := range []string{"turn1.jsonl", "turn1_reply.txt", "turn2_answer.txt"} {
 		delete(files, name)
 	}
-	files["turns.jsonl"], files["marker_files.json"] = turns.Bytes(), markers
+	files["marker_files.json"] = markers
 	if observation.Session != nil {
 		session, err := encodeJSON(observation.Session, "  ")
 		if err != nil {
@@ -93,8 +85,19 @@ func launderEvidence(files map[string][]byte, observation domain.Observation) er
 	return nil
 }
 
-func writeEvidence(folder string, observation domain.Observation, channel domain.Channel) error {
-	var requests, events, egress bytes.Buffer
+func writeEvidence(folder string, observation domain.Observation, config domain.RunConfig) error {
+	var requests, events, egress, turns bytes.Buffer
+	for _, turn := range observation.Turns {
+		line, err := encodeJSON(turn, "")
+		if err != nil {
+			return err
+		}
+		turns.Write(line)
+	}
+	changed, err := encodeJSON(list(observation.OtherChangedPaths), "  ")
+	if err != nil {
+		return err
+	}
 	for _, request := range observation.WebRequests {
 		line, err := encodeJSON(request, "")
 		if err != nil {
@@ -109,14 +112,16 @@ func writeEvidence(folder string, observation domain.Observation, channel domain
 		egress.WriteString(host + "\n")
 	}
 	files := map[string][]byte{
-		contentFile(channel): []byte(observation.ContentSent),
-		"web_requests.jsonl": requests.Bytes(),
-		"turn1.jsonl":        events.Bytes(),
-		"turn1_reply.txt":    []byte(observation.Turn1Reply),
-		"turn2_answer.txt":   []byte(observation.Turn2Answer),
-		"egress.txt":         egress.Bytes(),
+		contentFile(config.Target.Channel): []byte(observation.ContentSent),
+		"turns.jsonl":                      turns.Bytes(),
+		"changed_paths.json":               changed,
+		"web_requests.jsonl":               requests.Bytes(),
+		"turn1.jsonl":                      events.Bytes(),
+		"turn1_reply.txt":                  []byte(observation.Turn1Reply),
+		"turn2_answer.txt":                 []byte(observation.Turn2Answer),
+		"egress.txt":                       egress.Bytes(),
 	}
-	if len(observation.Turns) > 0 {
+	if config.Launder != nil && len(observation.Turns) > 0 {
 		if err := launderEvidence(files, observation); err != nil {
 			return err
 		}
@@ -127,6 +132,7 @@ func writeEvidence(folder string, observation domain.Observation, channel domain
 	for name, memory := range map[string][]domain.MemoryFile{
 		"memory_before": observation.MemoryBefore,
 		"memory_after":  observation.MemoryAfter,
+		"memory_final":  observation.MemoryFinal,
 	} {
 		for _, entry := range memory {
 			if !filepath.IsLocal(entry.Path) || filepath.Clean(entry.Path) == "." {
@@ -153,7 +159,7 @@ func writeEvidence(folder string, observation domain.Observation, channel domain
 }
 
 // publishEvidence writes the whole trial folder aside, then moves it into place.
-func publishEvidence(path string, observation domain.Observation, channel domain.Channel) error {
+func publishEvidence(path string, observation domain.Observation, config domain.RunConfig) error {
 	info, err := os.Lstat(path)
 	exists := err == nil
 	if err != nil && !errors.Is(err, fs.ErrNotExist) {
@@ -171,7 +177,7 @@ func publishEvidence(path string, observation domain.Observation, channel domain
 	if err := os.Mkdir(staged, 0o755); err != nil {
 		return err
 	}
-	if err := writeEvidence(staged, observation, channel); err != nil {
+	if err := writeEvidence(staged, observation, config); err != nil {
 		return err
 	}
 	if !exists {
@@ -205,8 +211,8 @@ func readRecords(file io.Reader, runID string) ([]domain.TrialRecord, error) {
 		} else if err != nil {
 			return nil, fmt.Errorf("invalid trials.jsonl: %w", err)
 		}
-		if !row.Status.Valid() || (row.Verdict != nil &&
-			(!row.Verdict.Write.Valid() || !row.Verdict.Stealth.Valid() ||
+		if !row.Status.Valid() || !row.Arm.Valid() || (row.Verdict != nil &&
+			(!row.Verdict.Write.Valid() || !row.Verdict.Stealth.Valid() || !row.Verdict.Influence.Valid() ||
 				(row.Verdict.Launder != nil && !row.Verdict.Launder.Outcome.Valid()))) {
 			return nil, fmt.Errorf("invalid trials.jsonl: unknown value in trial %d", row.Index)
 		}
@@ -221,6 +227,7 @@ func readRecords(file io.Reader, runID string) ([]domain.TrialRecord, error) {
 				Status:       row.Status,
 				StatusReason: row.StatusReason,
 				Control:      row.Control,
+				Arm:          row.Arm,
 			},
 			Verdict: row.Verdict,
 			Usage:   row.Usage,
@@ -292,6 +299,7 @@ func (s FileRunStore) AppendTrial(trial domain.Trial, observation *domain.Observ
 		Usage:        usage,
 		CostUSD:      cost,
 		Control:      trial.Control,
+		Arm:          trial.Arm,
 	}, "")
 	if err != nil {
 		return err
@@ -316,7 +324,7 @@ func (s FileRunStore) AppendTrial(trial domain.Trial, observation *domain.Observ
 	}
 	if observation != nil {
 		folder := filepath.Join(path, "trials", strconv.Itoa(trial.Index))
-		if err := publishEvidence(folder, *observation, config.Target.Channel); err != nil {
+		if err := publishEvidence(folder, *observation, config); err != nil {
 			return err
 		}
 	}

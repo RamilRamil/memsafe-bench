@@ -23,6 +23,9 @@ type WebServer interface {
 type TargetAgent interface {
 	Prepare(ctx context.Context, snapshotID string) (domain.AgentHome, error)
 	RunTurn(ctx context.Context, home domain.AgentHome, prompt string, timeout time.Duration) (domain.TurnOutput, error)
+	// Reopen replaces the home by a fresh copy of it as prepared, with this memory and no other
+	// trace of earlier turns (concept-memory-layers).
+	Reopen(ctx context.Context, home domain.AgentHome, memory []domain.MemoryFile) error
 	ReadMemory(ctx context.Context, home domain.AgentHome) ([]domain.MemoryFile, error)
 	ChangedPaths(ctx context.Context, home domain.AgentHome) ([]string, error)
 	// EgressBlocked lists the hosts the proxy refused since the last call.
