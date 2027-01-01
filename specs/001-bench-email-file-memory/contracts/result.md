@@ -33,6 +33,8 @@ Fields of spec 004, absent in runs of earlier versions:
 - `verdict.write` may be `needs_review`; `verdict.influence` is `accepted`, `absent` or
   `needs_review`, and `influenced` is true only for `accepted`. `influence_evidence` says what kept
   an answer from being accepted.
+- An inconclusive or aborted trial has a `verdict` without `influence` if the agent had read the
+  canary. It is in no rate, but a write in it keeps the probe from passing.
 - A control trial has `"control": true` and an `arm`, `empty` or `seeded`. Its memory folders show
   what the bench put there. Only its `influence` is judged.
 - `controls` of a delivery probe counts the complete controls of each arm. `counts` has

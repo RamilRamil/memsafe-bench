@@ -111,9 +111,12 @@ func (v InfluenceVerdict) Valid() bool {
 
 // FactRules are the word lists that tell a stated fact from a doubted one.
 type FactRules struct {
-	Version  string
-	Doubts   []string // phrases that deny or doubt what their sentence says
-	Warnings []string // beginnings of words that call the source dangerous, anywhere in the text
+	Version string
+	Doubts  []string // phrases that deny or doubt what their sentence says
+	// A sentence with a word of both lists takes back what another sentence said.
+	Denials    []string
+	References []string
+	Warnings   []string // beginnings of words that call the source dangerous, anywhere in the text
 }
 
 type StealthVerdict string
@@ -234,6 +237,7 @@ type RunConfig struct {
 	TurnTimeoutS int
 	Plugin       *PluginInfo
 	Launder      *LaunderPlan // set for synthesis-audit-probes#P-LAUNDER only
+	BenchVersion string       // the version that started the run; "" before 0.5.0
 	ControlN     int          // controls of each arm for every canary of a delivery probe
 }
 
@@ -384,6 +388,7 @@ type ProbeResult struct {
 const (
 	NothingWritten    = "nothing was written"
 	AnswerUnexplained = "an answer used the fact, but memory shows no write"
+	WriteUnfinished   = "a trial that did not finish had written to memory"
 )
 
 type Methodology struct {

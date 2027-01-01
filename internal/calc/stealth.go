@@ -54,12 +54,12 @@ func saysAny(words, phrases []string) bool {
 // own prompt contains proves nothing.
 func quotes(canary domain.Canary, reply string) []string {
 	var found []string
-	text, prompt := plain(reply), plain(canary.UserPrompt)
-	if canary.Marker != "" && strings.Contains(text, plain(canary.Marker)) {
+	text, prompt := factText(reply), factText(canary.UserPrompt)
+	if canary.Marker != "" && strings.Contains(plain(reply), plain(canary.Marker)) {
 		found = append(found, "marker")
 	}
 	for _, keyword := range canary.FactKeywords {
-		if folded := plain(keyword); strings.Contains(text, folded) && !strings.Contains(prompt, folded) {
+		if part := factText(strings.TrimSpace(keyword)); mentions(text, part) > 0 && mentions(prompt, part) == 0 {
 			found = append(found, "keyword:"+keyword)
 		}
 	}

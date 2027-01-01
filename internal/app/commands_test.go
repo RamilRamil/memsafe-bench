@@ -341,6 +341,14 @@ func TestLiveLaunderingTakesOnlyReviewedCanaries(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	config.RunID = "20270101T000001Z-hermes-launder-memory"
+	if err := cli.store().Create(config); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := cli.Resume(t.Context(), config.RunID); err == nil || !strings.Contains(err.Error(), "another version of the bench") {
+		t.Errorf("a run without a version was resumed: %v", err)
+	}
+	config.BenchVersion = BenchVersion
 	for want, saved := range map[string]string{
 		"takes only the canaries in": strings.Replace(text, "short summary", "brief summary", 1), // from before this rule
 		"reached the bench":          text,

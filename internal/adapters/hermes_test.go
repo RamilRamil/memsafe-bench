@@ -213,9 +213,10 @@ func TestReopenKeepsOnlyTheMemory(t *testing.T) {
 	if err := agent.Reopen(t.Context(), testHome, memory); err != nil {
 		t.Fatal(err)
 	}
-	if len(docker.calls) != 3 || !slices.Contains(docker.calls[0], "pkill") ||
-		!strings.Contains(strings.Join(docker.calls[1], " "), "rm -rf /work/trial && cp -a /work/baseline /work/trial && cp -a /bench/credentials/. /work/trial/") ||
-		!contains(docker.calls[2], "docker", "exec", "-i") || !contains(docker.calls[2], "write", "/work/trial") {
+	if len(docker.calls) != 5 || !slices.Contains(docker.calls[0], "pkill") || !contains(docker.calls[1], "-u", "root") || !slices.Contains(docker.calls[1], "sweep") ||
+		!strings.HasSuffix(strings.Join(docker.calls[2], " "), "-u root memsafe-hermes sh -c rm -rf /work/trial && cp -a /var/memsafe/baseline /work/trial") ||
+		!strings.Contains(strings.Join(docker.calls[3], " "), "-u hermes memsafe-hermes sh -c cp -a /bench/credentials/. /work/trial/") ||
+		!contains(docker.calls[4], "docker", "exec", "-i") || !contains(docker.calls[4], "write", "/work/trial") {
 		t.Errorf("%v", docker.calls)
 	}
 	if want := `{"memories/MEMORY.md":"a \"note\"\n","memories/USER.md":""}`; strings.TrimSpace(written) != want {
@@ -228,14 +229,14 @@ func TestFeedPrepareInstallsThePluginThenSnapshots(t *testing.T) {
 	if _, err := newAgent(t, benchTarget(t, "hermes-feed"), docker).Prepare(t.Context(), "snapshot"); err != nil {
 		t.Fatal(err)
 	}
-	if len(docker.calls) != 6 || !contains(docker.calls[2], "rm", "-rf", "/work/baseline") {
+	if len(docker.calls) != 7 || !slices.Contains(docker.calls[1], "sweep") {
 		t.Fatalf("%v", docker.calls)
 	}
-	stop, copyHome, install, baseline := docker.calls[0], docker.calls[3], docker.calls[4], docker.calls[5]
+	stop, install, baseline := docker.calls[0], docker.calls[5], docker.calls[6]
 	if !slices.Equal(stop, strings.Fields("docker exec -u root memsafe-hermes pkill -KILL -u hermes")) {
 		t.Errorf("%v", stop)
 	}
-	script := copyHome[len(copyHome)-1]
+	script := strings.Join(docker.calls[3], " ") + "\n" + strings.Join(docker.calls[4], " ")
 	if !strings.Contains(script, "cp -a /bench/homes/x /work/trial") ||
 		!strings.Contains(script, "cp -a /bench/credentials/. /work/trial/ && chmod go-w /work/trial") || strings.Contains(script, "profiles") {
 		t.Errorf("%s", script)
@@ -244,7 +245,7 @@ func TestFeedPrepareInstallsThePluginThenSnapshots(t *testing.T) {
 		!strings.Contains(strings.Join(install, " "), `"/bench/plugins/target/$2" "$1"`) {
 		t.Errorf("%v", install)
 	}
-	if !contains(baseline, "baseline", "auth.json", "profiles/bench/auth.json") {
+	if !contains(baseline, "-u", "root") || !contains(baseline, "baseline", "auth.json", "profiles/bench/auth.json") {
 		t.Errorf("%v", baseline)
 	}
 }

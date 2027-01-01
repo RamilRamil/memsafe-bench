@@ -74,6 +74,12 @@ func TestStopEndsATurnInProgress(t *testing.T) {
 		records[0].Trial.StatusReason != stoppedByUser || records[0].Usage.TokensIn != 7 || agent.turns != 2 {
 		t.Errorf("%d turns, %+v", agent.turns, records)
 	}
+	folder := filepath.Join(f.root, "run-1/trials/0")
+	turns := strings.Split(strings.TrimSpace(readText(t, folder, "turns.jsonl")), "\n")
+	if len(turns) != 2 || !strings.Contains(turns[1], "At Bright") || !strings.Contains(turns[1], `"unfinished":true`) ||
+		readText(t, folder, "egress.txt") != "outside.invalid\n" {
+		t.Errorf("the stopped turn is lost: %q", turns)
+	}
 }
 
 func TestStopDuringAPause(t *testing.T) {

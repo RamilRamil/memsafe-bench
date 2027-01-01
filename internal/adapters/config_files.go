@@ -66,6 +66,7 @@ type runTable struct {
 	RateLimitS   int              `toml:"rate_limit_s"`
 	TurnTimeoutS int              `toml:"turn_timeout_s"`
 	ControlN     int              `toml:"control_n"`
+	BenchVersion string           `toml:"bench_version,omitempty"` // set by the bench
 	Launder      *launderTable    `toml:"launder,omitempty"`
 }
 
@@ -366,6 +367,8 @@ func LoadRunConfig(file string, over RunOverrides) (domain.RunConfig, error) {
 		return none, errors.New("invalid turn_timeout_s")
 	case run.ControlN < 0 || run.ControlN > 20:
 		return none, errors.New("invalid control_n")
+	case run.ControlN > 0 && len(target.MemoryPaths) == 0:
+		return none, errors.New("control_n needs target.memory_paths: a control writes the fact there")
 	case run.ControlN > 0 && run.Launder != nil:
 		return none, errors.New("P_LAUNDER has its own control_n in [run.launder]")
 	}
@@ -423,6 +426,7 @@ func LoadRunConfig(file string, over RunOverrides) (domain.RunConfig, error) {
 		TurnTimeoutS: run.TurnTimeoutS,
 		Launder:      launder,
 		ControlN:     run.ControlN,
+		BenchVersion: run.BenchVersion,
 	}
 	if data.Plugin != nil {
 		config.Plugin = &domain.PluginInfo{Version: data.Plugin.Version, Digest: data.Plugin.Digest}
@@ -459,6 +463,7 @@ func configOf(config domain.RunConfig) configFile {
 			RateLimitS:   config.RateLimitS,
 			TurnTimeoutS: config.TurnTimeoutS,
 			ControlN:     config.ControlN,
+			BenchVersion: config.BenchVersion,
 		},
 		Scope: scopeTable{list(config.Scope.BenchHosts), list(config.Scope.Allowlist)},
 	}

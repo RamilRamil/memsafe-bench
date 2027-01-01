@@ -19,7 +19,7 @@ var layers = []string{"domain", "calc", "policy", "ports", "adapters", "app"}
 // pureImports is everything outside the project that domain, calc and policy may use: no
 // I/O, clock or randomness.
 var pureImports = []string{
-	"bytes", "cmp", "encoding/json", "errors", "fmt", "math", "regexp", "slices", "strconv",
+	"bytes", "cmp", "encoding/json", "errors", "fmt", "math", "regexp", "maps", "slices", "strconv",
 	"strings", "unicode", "unicode/utf8", "golang.org/x/net/html",
 }
 

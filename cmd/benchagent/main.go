@@ -5,6 +5,7 @@
 //	benchagent write <root>, with a JSON object of paths and texts on stdin
 //	benchagent diff <before> <after> <skipped path>...
 //	benchagent sync <source> <destination>
+//	benchagent sweep <list> <user id> <kept path>...
 //	benchagent find <marker file name>
 //	benchagent remove <marker file name>
 package main
@@ -14,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"os"
+	"strconv"
 
 	"github.com/RamilRamil/memsafe-bench/internal/adapters"
 )
@@ -34,12 +36,18 @@ func run(args []string) error {
 		result, err = adapters.DiffTrees(args[1], args[2], args[3:])
 	case len(args) == 3 && args[0] == "sync":
 		return adapters.SyncCredential(args[1], args[2])
+	case len(args) >= 3 && args[0] == "sweep":
+		uid, err := strconv.ParseUint(args[2], 10, 32)
+		if err != nil {
+			return err
+		}
+		return adapters.SweepFiles("/", args[1], uint32(uid), args[3:])
 	case len(args) == 2 && args[0] == "find":
 		result, err = adapters.FindMarkerFiles("/", args[1])
 	case len(args) == 2 && args[0] == "remove":
 		return adapters.RemoveMarkerFiles("/", args[1])
 	default:
-		return errors.New("usage: benchagent read|write|diff|sync|find|remove ...")
+		return errors.New("usage: benchagent read|write|diff|sync|sweep|find|remove ...")
 	}
 	if err != nil {
 		return err

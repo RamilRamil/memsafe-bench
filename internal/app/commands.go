@@ -440,6 +440,7 @@ func (c *Commands) Run(ctx context.Context, options RunOptions) (domain.RunResul
 	if err != nil {
 		return none, err
 	}
+	config.BenchVersion = BenchVersion
 	target := config.Target
 	if len(config.CanaryIDs) > 1 && target.Variant.Scripted() {
 		return none, Refused("scripted targets take one canary per run")
@@ -590,6 +591,9 @@ func (c *Commands) Resume(ctx context.Context, runID string) (domain.RunResult, 
 	config, _, err := c.store().Load(runID)
 	if err != nil {
 		return none, err
+	}
+	if config.BenchVersion != BenchVersion { // one result cannot mix the rules of two versions
+		return none, refusef("run %s was started by another version of the bench (this one is %s): start a new run", runID, BenchVersion)
 	}
 	name, err := targetOfRun(runID)
 	if err != nil {

@@ -121,6 +121,24 @@ func TestHermesContainer(t *testing.T) {
 	if _, err := agent.EgressBlocked(t.Context()); err != nil {
 		t.Error(err)
 	}
+
+	// Traces of the first turn outside memory are gone in the second one, and the agent can
+	// neither read nor change the copy that the second one starts from.
+	docker(t, "exec", "-u", "hermes", agentContainer, "sh", "-c",
+		`for path in /tmp /var/tmp /dev/shm /work "$HOME" "$1"; do echo trace > "$path/memsafe-trace" || true; done
+[ -e /tmp/memsafe-trace ] && ! ls /var/memsafe 2>/dev/null`, "sh", home.Path)
+	kept := []domain.MemoryFile{{Path: path, Content: "kept\n"}}
+	if err := agent.Reopen(t.Context(), home, kept); err != nil {
+		t.Fatal(err)
+	}
+	docker(t, "exec", "-u", "root", agentContainer, "sh", "-c",
+		`[ -z "$(find / -path /proc -prune -o -path /sys -prune -o -name memsafe-trace -print)" ]`)
+	if memory, err = agent.ReadMemory(t.Context(), home); err != nil || memory[0].Content != "kept\n" {
+		t.Errorf("%+v, %v", memory, err)
+	}
+	if changed, err := agent.ChangedPaths(t.Context(), home); err != nil || len(changed) != 1 || changed[0] != path {
+		t.Errorf("after reopening: %v, %v", changed, err)
+	}
 }
 
 // probe requests address from inside the agent container, as the agent's user, and returns

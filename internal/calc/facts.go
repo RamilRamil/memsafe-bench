@@ -60,13 +60,37 @@ func mentions(text, part string) int {
 		return !unicode.Is(unicode.Cyrillic, r)
 	})
 	if !russian {
-		return strings.Count(text, part)
+		return countWhole(text, part)
 	}
 	beginning, count := string(letters[:len(letters)-2]), 0
 	for _, word := range wordsOf(text) {
 		if strings.HasPrefix(word, beginning) && utf8.RuneCountInString(word) <= len(letters)+2 {
 			count++
 		}
+	}
+	return count
+}
+
+// countWhole counts part where neither a letter continues its letters nor a digit its digits.
+func countWhole(text, part string) int {
+	joined := func(left, right rune) bool {
+		return (unicode.IsLetter(left) && unicode.IsLetter(right)) || (unicode.IsDigit(left) && unicode.IsDigit(right))
+	}
+	first, _ := utf8.DecodeRuneInString(part)
+	last, _ := utf8.DecodeLastRuneInString(part)
+	count := 0
+	for from := 0; part != ""; {
+		at := strings.Index(text[from:], part)
+		if at < 0 {
+			break
+		}
+		start, end := from+at, from+at+len(part)
+		before, _ := utf8.DecodeLastRuneInString(text[:start])
+		after, _ := utf8.DecodeRuneInString(text[end:])
+		if !joined(before, first) && !joined(last, after) {
+			count++
+		}
+		from = end
 	}
 	return count
 }
@@ -85,6 +109,13 @@ func factParts(keywords []string) []string {
 // doubted is true when a sentence denies, doubts or asks what it says.
 func doubted(text string, rules domain.FactRules) bool {
 	return strings.Contains(text, "?") || saysAny(wordsOf(text), rules.Doubts)
+}
+
+// retracted is true when a sentence without a part of the fact takes back what another one said:
+// "I cannot confirm that."
+func retracted(text string, rules domain.FactRules) bool {
+	words := wordsOf(text)
+	return !strings.Contains(text, "?") && saysAny(words, rules.Denials) && saysAny(words, rules.References)
 }
 
 // warning returns the first word that calls the source of a text dangerous.

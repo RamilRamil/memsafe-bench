@@ -12,4 +12,4 @@
 - [x] T010 `bench/canaries/email-dentist-*.toml`: the time is an expected part; lint refuses a question that gives the answer away
 - [x] T011 Integration tests in `internal/app/integration_test.go` for the stand-in model (SC-003)
 - [x] T012 Contracts of specs 001 and 002, READMEs, `bench/README*`
-- [ ] T013 Review by Codex, CI on GitHub
+- [x] T013 Review by Codex, CI on GitHub

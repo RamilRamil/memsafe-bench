@@ -149,6 +149,7 @@ func TestRefusesInvalidConfigs(t *testing.T) {
 		{"[scope]", "[run]\nrate_limit_s = -1\n[scope]", "rate_limit_s"},
 		{"[scope]", "[run]\ncontrol_n = -1\n[scope]", "control_n"},
 		{"[scope]", "[run]\ncontrol_n = 21\n[scope]", "control_n"},
+
 		{"[scope]", "[run]\ncost_cap_usd = -1.0\n[scope]", "USD"},
 	} {
 		writeText(t, path, changed(t, targetText, test.old, test.new))
@@ -156,6 +157,11 @@ func TestRefusesInvalidConfigs(t *testing.T) {
 		if err == nil || !strings.Contains(err.Error(), test.message) {
 			t.Errorf("%q -> %q: %v", test.old, test.new, err)
 		}
+	}
+	text := changed(t, targetText, `["memories/MEMORY.md"]`, "[]")
+	writeText(t, path, changed(t, text, "[scope]", "[run]\ncontrol_n = 1\n[scope]"))
+	if _, err := LoadRunConfig(path, RunOverrides{RunID: "test"}); err == nil || !strings.Contains(err.Error(), "memory_paths") {
+		t.Errorf("a control without memory: %v", err)
 	}
 	writeText(t, path, targetText)
 	if _, err := LoadRunConfig(path, RunOverrides{}); err == nil || !strings.Contains(err.Error(), "run.run_id") {

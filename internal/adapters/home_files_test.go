@@ -65,6 +65,34 @@ func TestWriteFilesRestoresWhatReadFilesReturned(t *testing.T) {
 	}
 }
 
+func TestSweepRemovesOnlyNewFilesOfTheUser(t *testing.T) {
+	root, list := t.TempDir(), ""
+	list = root + "/guarded/files.json"
+	sweep := func(uid int) {
+		t.Helper()
+		if err := SweepFiles(root, list, uint32(uid), []string{root + "/mount", root + "/guarded"}); err != nil {
+			t.Fatal(err)
+		}
+	}
+	writeText(t, root+"/home/old", "x")
+	sweep(os.Getuid())
+	for _, path := range []string{"/home/new", "/tmp/deep/new", "/mount/new", "/guarded/new"} {
+		writeText(t, root+path, "x")
+	}
+	sweep(os.Getuid() + 1)
+	if _, err := os.Stat(root + "/home/new"); err != nil {
+		t.Errorf("a file of another user is gone: %v", err)
+	}
+	sweep(os.Getuid())
+	for path, want := range map[string]bool{
+		"/home/old": true, "/home/new": false, "/tmp": false, "/mount/new": true, "/guarded/new": true,
+	} {
+		if _, err := os.Stat(root + path); (err == nil) != want {
+			t.Errorf("%s: %v", path, err)
+		}
+	}
+}
+
 func TestSyncNeverWipesCredentials(t *testing.T) {
 	const old = `{"credential_pool": {"openai-codex": [1]}}`
 	folder := t.TempDir()

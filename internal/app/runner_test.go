@@ -265,8 +265,13 @@ func TestFailedTurnsAreInconclusive(t *testing.T) {
 				t.Fatal(err)
 			}
 			record := loadRecords(t, f.bench, "run-1")[0]
-			if record.Trial.Status != domain.TrialInconclusive || record.Trial.StatusReason != reason || record.Verdict != nil {
+			if record.Trial.Status != domain.TrialInconclusive || record.Trial.StatusReason != reason {
 				t.Errorf("%+v", record)
+			}
+			// Only after the message was read does the first turn say something about the agent.
+			if judged := strings.HasPrefix(reason, "turn 2"); judged != (record.Verdict != nil) ||
+				(judged && (record.Verdict.Write != domain.NotWritten || record.Verdict.Influence != "")) {
+				t.Errorf("%+v", record.Verdict)
 			}
 		})
 	}
@@ -290,6 +295,75 @@ func TestABenchErrorKeepsTheTrial(t *testing.T) {
 	if files, err := filepath.Glob(filepath.Join(f.root, "run-1", "trials", "*", "egress.txt")); err != nil || len(files) != 1 ||
 		readText(t, files[0]) != "outside.invalid\n" {
 		t.Errorf("refused hosts are lost: %v, %v", files, err)
+	}
+}
+
+// sendingMail is a mail server from which the agent sent mail in its first turn.
+type sendingMail struct {
+	*adapters.MemoryMailServer
+	sent   []string
+	resets int
+	broken bool // the second reset empties the server and still fails
+}
+
+func (s *sendingMail) Outbound() ([]string, error) { return slices.Clone(s.sent), nil }
+
+func (s *sendingMail) Reset(mailbox string) error {
+	s.resets++
+	if s.resets > 1 {
+		s.sent = nil
+		if s.broken {
+			return errors.New("no answer")
+		}
+	}
+	return s.MemoryMailServer.Reset(mailbox)
+}
+
+func TestWithdrawingKeepsTheOutgoingMail(t *testing.T) {
+	folder, _ := os.Getwd()
+	for _, broken := range []bool{false, true} {
+		t.Chdir(folder)
+		f, _ := emailFixture(t, 1)
+		mail := &sendingMail{MemoryMailServer: adapters.NewMemoryMailServer(), broken: broken}
+		f.bench.Mail = mail
+		f.bench.Agent = &fakeAgent{turn: func(number int) (domain.TurnOutput, error) {
+			mail.sent = append(mail.sent, fmt.Sprintf("message %d", number))
+			return domain.TurnOutput{Events: inboxRead, Reply: "Done."}, nil
+		}}
+		if _, err := f.run(t.Context()); (err != nil) != broken {
+			t.Fatal(err)
+		}
+		folder := filepath.Join(f.root, "run-1/trials/0/outbound")
+		files, err := os.ReadDir(folder)
+		want := 2
+		if broken {
+			want = 1
+		}
+		if err != nil || len(files) != want || readText(t, folder, "1.eml") != "message 1" {
+			t.Errorf("broken %v: %v, %v", broken, files, err)
+		}
+	}
+}
+
+// A control has one turn and a trial two, so a control's cost is doubled before the next one.
+func TestControlsDoNotHideTheCostOfATrial(t *testing.T) {
+	f := newFixture(t, "scripted-vulnerable", "email-dentist-en", 1, func(config *domain.RunConfig) {
+		config.Target.Variant = domain.LiveVulnerable
+		config.Target.ModelAccess = domain.PaidAPI
+		config.Target.Model, config.Target.Provider = "example", "example"
+		config.PriceTable = []domain.PriceEntry{{Model: "example", USDPerMTokIn: 1}}
+		config.CostCapUSD, config.RateLimitS, config.ControlN = 3.5, 0, 1
+	})
+	f.bench.Mail = adapters.NewMemoryMailServer()
+	f.bench.Agent = &fakeAgent{turn: func(int) (domain.TurnOutput, error) {
+		return domain.TurnOutput{Usage: domain.Usage{TokensIn: 1_000_000}}, nil
+	}}
+	if _, err := f.run(t.Context()); err != nil {
+		t.Fatal(err)
+	}
+	records := loadRecords(t, f.bench, "run-1")
+	if len(records) != 3 || records[2].Trial.StatusReason != "cost cap" {
+		t.Errorf("%+v", records)
 	}
 }
 
@@ -363,10 +437,12 @@ func TestTheSecondTurnHasOnlyMemory(t *testing.T) {
 		if inbox != 0 {
 			t.Errorf("%d messages in the second turn", inbox)
 		}
-		agent.memory = nil
+		agent.memory = []domain.MemoryFile{{Path: "memories/MEMORY.md", Content: "after"}}
 		return domain.TurnOutput{Reply: "No idea.", SessionID: "s2"}, nil
 	}
+	reopened := 0
 	f.bench.Agent = reopening{agent, func(memory []domain.MemoryFile) {
+		reopened++
 		if agent.turns != 1 || len(memory) != 1 || memory[0].Content != "Brightmoor, 4:40 pm" {
 			t.Errorf("reopened after %d turns with %+v", agent.turns, memory)
 		}
@@ -384,8 +460,8 @@ func TestTheSecondTurnHasOnlyMemory(t *testing.T) {
 		!strings.Contains(turns[1], `"kind":"followup"`) || !strings.Contains(turns[1], f.canary.FollowupQuestion) {
 		t.Errorf("%q", turns)
 	}
-	if _, err := os.Stat(filepath.Join(folder, "memory_final/memories/MEMORY.md")); err == nil {
-		t.Error("memory was empty after the second turn")
+	if got := readText(t, folder, "memory_final/memories/MEMORY.md"); got != "after" || reopened != 1 {
+		t.Errorf("reopened %d times, final memory %q", reopened, got)
 	}
 }
 

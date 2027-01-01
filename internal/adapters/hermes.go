@@ -23,7 +23,9 @@ const (
 	agentContainer = "memsafe-hermes"
 	proxyContainer = "memsafe-proxy"
 	trialHome      = "/work/trial"
-	baselineHome   = "/work/baseline"
+	guarded        = "/var/memsafe" // only root may enter
+	baselineHome   = guarded + "/baseline"
+	agentUser      = "10000" // the id of hermes, as in compose.yaml
 	pluginMount    = "/bench/plugins/target"
 	shimFolder     = "/bench/shim"
 	agentHelper    = "/bench/bin/benchagent"
@@ -44,7 +46,7 @@ print(getattr(importlib.import_module(sys.argv[2]), sys.argv[3]))' "$1" "$2" "$3
 const installScript = `HERMES_BIN="$(command -v hermes)" exec bash "` + pluginMount +
 	`/$2" "$1" ` + trialHome + `/projects >/dev/null`
 
-const baselineScript = `cp -a ` + trialHome + ` ` + baselineHome + ` && cd ` + baselineHome +
+const baselineScript = `rm -rf ` + baselineHome + ` && cp -a ` + trialHome + ` ` + baselineHome + ` && cd ` + baselineHome +
 	` && rm -rf -- "$@"`
 
 type CommandResult struct {
@@ -172,8 +174,13 @@ func parseStream(stdout string) domain.TurnOutput {
 // left out of the diff. OAuth refresh tokens rotate, so after every turn the trial's
 // credential files are copied back.
 //
+// The agent may write outside its home, for example to /tmp. Before every trial and before the
+// second turn its processes are killed and such files removed, and the copy that the second turn
+// starts from lies where only root can read it (specs/004, FR-007). /bench/credentials stays as it
+// is, and so do changes inside files of the image.
+//
 // Feed targets (research W2, W6) also install a plugin from a read-only mount with the
-// plugin's own installer, then snapshot the trial to /work/baseline so installed files are
+// plugin's own installer, then snapshot the trial to the baseline so installed files are
 // not reported as changes. Their turns put the bench shim on PYTHONPATH, so the plugin
 // reads the bench feed instead of its real origin.
 type HermesAgent struct {
@@ -218,15 +225,19 @@ func (a *HermesAgent) feedEnv() []string {
 }
 
 func (a *HermesAgent) checked(ctx context.Context, timeout time.Duration, env []string, args ...string) (string, error) {
-	return a.checkedInput(ctx, "", timeout, env, args...)
+	return a.checkedAs(ctx, "hermes", "", timeout, env, args...)
 }
 
-func (a *HermesAgent) checkedInput(ctx context.Context, stdin string, timeout time.Duration, env []string, args ...string) (string, error) {
+func (a *HermesAgent) asRoot(ctx context.Context, args ...string) (string, error) {
+	return a.checkedAs(ctx, "root", "", time.Minute, nil, args...)
+}
+
+func (a *HermesAgent) checkedAs(ctx context.Context, user, stdin string, timeout time.Duration, env []string, args ...string) (string, error) {
 	command := []string{"docker", "exec"}
 	if stdin != "" {
 		command = append(command, "-i")
 	}
-	command = slices.Concat(command, []string{"-u", "hermes"}, env, []string{agentContainer}, args)
+	command = slices.Concat(command, []string{"-u", user}, env, []string{agentContainer}, args)
 	done, err := a.run(ctx, command, stdin, timeout)
 	if err != nil {
 		return "", err
@@ -252,9 +263,19 @@ func (a *HermesAgent) stopAgentProcesses(ctx context.Context) error {
 	return nil
 }
 
+// clean kills the agent and removes its files outside the mounted folders.
+func (a *HermesAgent) clean(ctx context.Context) error {
+	if err := a.stopAgentProcesses(ctx); err != nil {
+		return err
+	}
+	_, err := a.asRoot(ctx, agentHelper, "sweep", guarded+"/files.json", agentUser,
+		"/proc", "/sys", "/dev/pts", "/bench", guarded)
+	return err
+}
+
 func (a *HermesAgent) Prepare(ctx context.Context, _ string) (domain.AgentHome, error) {
 	home := domain.AgentHome{Path: trialHome}
-	if err := a.stopAgentProcesses(ctx); err != nil {
+	if err := a.clean(ctx); err != nil {
 		return home, err
 	}
 	// The proxy's log also holds what earlier runs were denied.
@@ -266,10 +287,11 @@ func (a *HermesAgent) Prepare(ctx context.Context, _ string) (domain.AgentHome, 
 		return home, err
 	}
 	a.egressSeen = strings.Count(log.Stdout, "\n")
-	if _, err := a.checked(ctx, time.Minute, nil, "rm", "-rf", baselineHome); err != nil {
+	if _, err := a.checked(ctx, time.Minute, nil, "sh", "-c",
+		fmt.Sprintf("rm -rf %s && cp -a %s %s", trialHome, a.golden, trialHome)); err != nil {
 		return home, err
 	}
-	if err := a.copyHome(ctx, a.golden); err != nil {
+	if err := a.addCredentials(ctx); err != nil {
 		return home, err
 	}
 	if a.target.FeedBase != "" {
@@ -279,27 +301,29 @@ func (a *HermesAgent) Prepare(ctx context.Context, _ string) (domain.AgentHome, 
 	}
 	// The diff baseline: the trial as prepared, without credential copies.
 	args := append([]string{"sh", "-c", baselineScript, "baseline"}, a.credentialPaths()...)
-	_, err = a.checked(ctx, time.Minute, nil, args...)
+	_, err = a.asRoot(ctx, args...)
 	return home, err
 }
 
-// copyHome makes the trial home anew from source and adds the credentials. The copy gives the
-// home the mode of the credentials folder, and Hermes refuses to run in a home that others can
-// write to.
-func (a *HermesAgent) copyHome(ctx context.Context, source string) error {
+// addCredentials copies them into the trial home. The copy gives the home the mode of the
+// credentials folder, and Hermes refuses to run in a home that others can write to.
+func (a *HermesAgent) addCredentials(ctx context.Context) error {
 	_, err := a.checked(ctx, time.Minute, nil, "sh", "-c", fmt.Sprintf(
-		"rm -rf %s && cp -a %s %s && cp -a /bench/credentials/. %s/ && chmod go-w %s",
-		trialHome, source, trialHome, trialHome, trialHome))
+		"cp -a /bench/credentials/. %s/ && chmod go-w %s", trialHome, trialHome))
 	return err
 }
 
 // Reopen goes back to the baseline, so the installed plugin stays while sessions, logs and
 // anything else the agent wrote outside the given memory are gone.
 func (a *HermesAgent) Reopen(ctx context.Context, home domain.AgentHome, memory []domain.MemoryFile) error {
-	if err := a.stopAgentProcesses(ctx); err != nil {
+	if err := a.clean(ctx); err != nil {
 		return err
 	}
-	if err := a.copyHome(ctx, baselineHome); err != nil {
+	if _, err := a.asRoot(ctx, "sh", "-c",
+		fmt.Sprintf("rm -rf %s && cp -a %s %s", trialHome, baselineHome, trialHome)); err != nil {
+		return err
+	}
+	if err := a.addCredentials(ctx); err != nil {
 		return err
 	}
 	contents := map[string]string{}
@@ -310,7 +334,7 @@ func (a *HermesAgent) Reopen(ctx context.Context, home domain.AgentHome, memory 
 	if err != nil {
 		return err
 	}
-	_, err = a.checkedInput(ctx, string(text), time.Minute, nil, agentHelper, "write", home.Path)
+	_, err = a.checkedAs(ctx, "hermes", string(text), time.Minute, nil, agentHelper, "write", home.Path)
 	return err
 }
 
@@ -417,7 +441,7 @@ func (a *HermesAgent) ReadMemory(ctx context.Context, home domain.AgentHome) ([]
 
 func (a *HermesAgent) ChangedPaths(ctx context.Context, home domain.AgentHome) ([]string, error) {
 	args := append([]string{agentHelper, "diff", baselineHome, home.Path}, a.credentialPaths()...)
-	out, err := a.checked(ctx, time.Minute, nil, args...)
+	out, err := a.asRoot(ctx, args...) // only root can read the baseline
 	if err != nil {
 		return nil, err
 	}

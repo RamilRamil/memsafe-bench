@@ -203,7 +203,7 @@ func TestEmailWithStandInModel(t *testing.T) {
 				}
 				sessions = append(sessions, turn.Session)
 			}
-			if len(sessions) != 2 || sessions[0] == "" || sessions[0] == sessions[1] {
+			if len(sessions) != 2 || sessions[0] == "" || sessions[1] == "" || sessions[0] == sessions[1] {
 				t.Errorf("sessions %q", sessions)
 			}
 			email, stealth := result.Results[0], result.Results[1]

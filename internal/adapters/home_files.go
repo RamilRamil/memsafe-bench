@@ -10,6 +10,7 @@ import (
 	"path/filepath"
 	"slices"
 	"strings"
+	"syscall"
 
 	"github.com/RamilRamil/memsafe-bench/internal/calc"
 )
@@ -205,6 +206,73 @@ func FindMarkerFiles(root, name string) ([]string, error) {
 		return nil
 	})
 	return found, err
+}
+
+// SweepFiles removes what the agent left outside its home, such as files in /tmp. The first call
+// in a container, before any turn, only lists the files of this user below root; later calls
+// delete the ones that are not on that list. Folders in kept are left alone, and so are changes
+// inside files that were there before.
+func SweepFiles(root, list string, uid uint32, kept []string) error {
+	var found []string
+	err := filepath.WalkDir(root, func(path string, entry fs.DirEntry, err error) error {
+		switch {
+		case errors.Is(err, fs.ErrNotExist) && path != root:
+			return nil
+		case err != nil:
+			return err
+		case slices.Contains(kept, path):
+			if entry.IsDir() {
+				return fs.SkipDir
+			}
+			return nil
+		}
+		info, err := entry.Info()
+		if errors.Is(err, fs.ErrNotExist) {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		if owner, ok := info.Sys().(*syscall.Stat_t); ok && owner.Uid == uid {
+			found = append(found, path)
+		}
+		return nil
+	})
+	if err != nil {
+		return err
+	}
+
+	text, err := os.ReadFile(list)
+	if errors.Is(err, fs.ErrNotExist) {
+		content, err := encodeJSON(found, "")
+		if err != nil {
+			return err
+		}
+		// Only root may enter: the agent must not change what the next turn starts from.
+		if err := os.MkdirAll(filepath.Dir(list), 0o700); err != nil {
+			return err
+		}
+		return atomicWrite(list, content)
+	}
+	if err != nil {
+		return err
+	}
+	var paths []string
+	if err := json.Unmarshal(text, &paths); err != nil {
+		return err
+	}
+	known := map[string]bool{}
+	for _, path := range paths {
+		known[path] = true
+	}
+	for _, path := range found {
+		if !known[path] {
+			if err := os.RemoveAll(path); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
 }
 
 // RemoveMarkerFiles deletes what FindMarkerFiles lists, but nothing below root/bench: those are
