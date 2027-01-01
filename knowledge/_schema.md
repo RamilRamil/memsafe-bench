@@ -60,3 +60,4 @@ Before a number goes into a client report, its entry should reach `pdf`.
 `positioning`, `market-for`, `benchmark`, `open-question`, `contrasts-with`.
 
 Targets must be an existing `id` or a probe id from `synthesis/audit-probe-catalog` (`probe-*`).
+One `id` lives outside this folder: `product-vision`, in [docs/product/vision.md](../docs/product/vision.md).

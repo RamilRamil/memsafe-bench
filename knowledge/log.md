@@ -107,3 +107,5 @@ Append-only; newest at the bottom.
 - `concept-non-adversarial-corruption`: EAL-Bench is more than gradual loss; its figures were checked
   against 2609.01836v2. The entry stays `lecture` because its other two cases were not re-checked.
 - `open-questions`: an adaptive attack against labels and a gate has now been tried once.
+- `_schema.md`: says that `product-vision`, the target of three relations, lives in
+  `docs/product/vision.md`. The relations themselves were correct.
